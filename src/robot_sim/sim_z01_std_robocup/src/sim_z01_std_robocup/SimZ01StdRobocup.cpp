@@ -150,6 +150,11 @@ void SimZ01StdRobocup::DeclareParameters() {
   camera_period_us_list_ = master_node_->declare_parameter<std::vector<int64_t>>(
       "camera_period_us_list",
       std::vector<int64_t>(RobotModelSpec::kRobotCount, static_cast<int64_t>(33333)));
+  camera_resolution_ = master_node_->declare_parameter<std::vector<int64_t>>(
+      "camera_resolution", std::vector<int64_t>{0, 0});
+  if (camera_resolution_.size() != 2 || camera_resolution_[0] < 0 || camera_resolution_[1] < 0) {
+    throw std::invalid_argument("camera_resolution must be [width, height] (>= 0; [0, 0] = MJCF value)");
+  }
   depthcam_wait_us_ = master_node_->declare_parameter<std::int64_t>("depthcam_wait_us", 0);
   if (depthcam_wait_us_ > 0) {
     RCLCPP_WARN(master_node_->get_logger(),
@@ -338,6 +343,20 @@ void SimZ01StdRobocup::InitCamera() {
   if (IsHeadlessMode()) {
     RCLCPP_WARN(master_node_->get_logger(),
                 "headless mode: no render loop; /robot_0X camera image topics will not publish");
+  }
+  if (camera_resolution_[0] > 0 && camera_resolution_[1] > 0) {
+    // Override the MJCF camera resolution before the cameras are configured, so the
+    // render slots, the published images and camera_info all use the new size.
+    // fovy is unchanged, so the field of view stays the same.
+    for (auto& robot : robots_) {
+      const int cam_id = mj_name2id(m_, mjOBJ_CAMERA, robot->spec().mj_camera_name.c_str());
+      if (cam_id >= 0) {
+        m_->cam_resolution[cam_id * 2] = static_cast<int>(camera_resolution_[0]);
+        m_->cam_resolution[cam_id * 2 + 1] = static_cast<int>(camera_resolution_[1]);
+      }
+    }
+    RCLCPP_INFO(master_node_->get_logger(), "robot camera resolution override: %ldx%ld",
+                static_cast<long>(camera_resolution_[0]), static_cast<long>(camera_resolution_[1]));
   }
   for (auto& robot : robots_) {
     if (!robot->ConfigureCamera(m_, sim_.get())) {

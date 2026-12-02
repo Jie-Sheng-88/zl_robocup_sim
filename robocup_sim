@@ -273,7 +273,7 @@ def render_brain_profile(path: Path, match_ip: str) -> None:
     path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
 
 
-def render_sim_params(path: Path, cameras: str | None) -> None:
+def render_sim_params(path: Path, cameras: str | None, camera_size: str | None = None) -> None:
     cfg = yaml.safe_load((ROOT / "configs/sim/sim.yaml").read_text()) or {}
     params = cfg.setdefault("/robot/sim_z01_std_robocup", {}).setdefault("ros__parameters", {})
     periods = [0] * 6
@@ -284,6 +284,11 @@ def render_sim_params(path: Path, cameras: str | None) -> None:
                 die(f"--cameras 只接受 robot_01..robot_06: {name}")
             periods[int(m.group(1)) - 1] = 33333
     params["camera_period_us_list"] = periods
+    if camera_size:
+        m = re.fullmatch(r"(\d+)x(\d+)", camera_size)
+        if not m or int(m.group(1)) <= 0 or int(m.group(2)) <= 0:
+            die(f"--camera-size 格式为 WxH，如 640x360: {camera_size}")
+        params["camera_resolution"] = [int(m.group(1)), int(m.group(2))]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
 
@@ -414,7 +419,7 @@ def role_sim(args, run_dir, pids, xml, host, robots, inv) -> None:
     env = shell_env(xml, int((inv.get("domains") or {}).get("internal", 10)), run_dir)
     new_setup = str(ROOT / "install/setup.bash")
     sim_params = run_dir / "sim/sim.yaml"
-    render_sim_params(sim_params, args.cameras)
+    render_sim_params(sim_params, args.cameras, args.camera_size)
     headless = "true" if args.headless else "false"
     cmd = (f"ros2 launch robocup_sim_bringup sim.launch.py "
            f"headless:={headless} sim_params_file:={shlex.quote(str(sim_params))} "
@@ -772,6 +777,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="local=lo 单机；unicast=按 inventory 渲染跨机 Peers")
     up.add_argument("--headless", action="store_true", help="关闭 MuJoCo 窗口")
     up.add_argument("--cameras", default=None, help="按台开启相机，如 robot_01,robot_02")
+    up.add_argument("--camera-size", default=None,
+                    help="相机分辨率 WxH（默认 MJCF 的 64x36），如 640x360；视场角不变")
     up.add_argument("--no-boundary", action="store_true",
                     help="--role sim 时不顺带启动 domain_bridge")
     up.add_argument("--no-match", action="store_true",
