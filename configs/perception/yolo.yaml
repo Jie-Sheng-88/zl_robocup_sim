@@ -1,0 +1,36 @@
+# YOLO perception for robocup_sim (`--ball-source yolo`).
+#
+# The default weights ship in this directory (`sim_data_det_0126.onnx`).
+# Point `model_path` at another ONNX detector or pass `--yolo-model PATH` to
+# override.  A relative path is resolved next to this file.
+model_path: "sim_data_det_0126.onnx"
+confidence: 0.3
+nms: 0.45
+threads: 4
+
+# Dataset class order of the model.
+classnames: [Ball, Goalpost, LCross, TCross, XCross, PenaltyPoint, Opponent, Person, BRMarker]
+ball_class: Ball
+opponent_classes: [Opponent, Person]
+publish_obstacles: true
+
+# Camera pose in the base/torso frame (camera optical -> base).
+# Preferred: /robot/head_to_base/<robot> (geometry_msgs/PoseStamped) from the zl
+# head_pose node when it runs.  The sim stack does not start that node, so the
+# node falls back to the head chain below, driven by /<robot>/driver/joint_states.
+head_to_base_topic: "/robot/head_to_base/{robot}"
+
+head:
+  joint_states: "/{robot}/driver/joint_states"
+  yaw_joint: head_yaw
+  pitch_joint: head_pitch
+  # Z01 MJCF chain (same constants as zl head_pose.py).
+  head_yaw_offset: [0.0005, 0.0, 0.325]
+  head_pitch_offset: [0.0, 0.0, 0.054]
+  camera_offset: [0.065162, 0.0, 0.0934945]
+  camera_tilt: 0.628319
+
+camera:
+  color: "/{robot}/camera/color/image_raw"
+  depth: "/{robot}/camera/depth/image_rect_raw"
+  info: "/{robot}/camera/color/camera_info"

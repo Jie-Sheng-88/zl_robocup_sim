@@ -127,6 +127,8 @@ class SimZ01StdRobocup : public MujocoSimBase {
   sim_common::SimErrorOptions error_options_{};
   std::vector<double> initial_joint_positions_;
   std::vector<int64_t> camera_period_us_list_;
+  // [width, height] for every robot camera; [0, 0] keeps the MJCF resolution (64x36).
+  std::vector<int64_t> camera_resolution_;
   // robocup_sim 多机补丁：robot_01..06 是否上场（false 的台被冻结到场外）。
   std::array<bool, RobotModelSpec::kRobotCount> active_mask_{{true, true, true, true, true, true}};
   double base_z_{1.0};

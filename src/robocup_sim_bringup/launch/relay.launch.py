@@ -20,6 +20,9 @@ def generate_launch_description():
         DeclareLaunchArgument("nav_timeout_sec", default_value="0.5"),
         DeclareLaunchArgument("ball_timeout_sec", default_value="0.5"),
         DeclareLaunchArgument("goal_timeout_sec", default_value="1.0"),
+        DeclareLaunchArgument(
+            "perception_source", default_value="gt",
+            description="gt = relay GT ball, yolo = external YOLO node publishes the ball"),
         Node(
             package="robocup_sim_bridge",
             executable="sim_relay_node",
@@ -32,6 +35,7 @@ def generate_launch_description():
                 "nav_timeout_sec": LaunchConfiguration("nav_timeout_sec"),
                 "ball_timeout_sec": LaunchConfiguration("ball_timeout_sec"),
                 "goal_timeout_sec": LaunchConfiguration("goal_timeout_sec"),
+                "perception_source": LaunchConfiguration("perception_source"),
             }],
         ),
     ])
