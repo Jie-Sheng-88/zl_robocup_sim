@@ -1,9 +1,9 @@
-# 目标模式，例如 idle、ready、rl、rule、fault_recovery。
+# Target mode, e.g. idle, ready, rl, rule, fault_recovery.
 string target_mode
-# 模式切换原因。
+# Reason for the mode switch.
 string reason
 ---
-# 是否成功接受模式切换请求。
+# Whether the mode switch request was accepted.
 bool success
-# 成功或失败的说明。
+# Description of success or failure.
 string message

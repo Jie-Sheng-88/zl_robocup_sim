@@ -27,12 +27,12 @@
 namespace {
 const int kErrorLength = 1024;
 
-// UI 字体档位上限：Simulate 的 "Font" 选择项提供 50%~300%，对应档位 0..5。
+// Upper bound of the UI font scale: Simulate's "Font" options offer 50%~300%, corresponding to levels 0..5.
 constexpr int kMaxFontIndex = 5;
 
-// 把目标实时倍率（百分比）吸附到 Simulate 的档位表上。与
-// Simulate::LoadOnRenderThread 里"依据 XML vis/global realtime 选档"用同一套
-// 对数尺度度量，保证 YAML 给 50 时落到的就是 50% 那一档。
+// Snap the target real-time factor (percent) onto Simulate's level table. Uses the same
+// logarithmic scale as Simulate::LoadOnRenderThread's "choose the level from XML vis/global realtime",
+// so that a YAML value of 50 lands exactly on the 50% level.
 int NearestRealtimeIndex(double percent) {
   constexpr int kNumClicks =
       static_cast<int>(sizeof(mj::Simulate::percentRealTime) / sizeof(mj::Simulate::percentRealTime[0]));
@@ -49,11 +49,11 @@ int NearestRealtimeIndex(double percent) {
   return best;
 }
 
-// ---- GPU 渲染后端（NVIDIA PRIME render offload）----
+// ---- GPU render backend (NVIDIA PRIME render offload) ----
 //
-// 窗口默认走 Intel iGPU 时，iGPU/Xorg 渲染会和单线程物理线程争 CPU，
-// 表现为窗口掉帧、200 Hz 状态流掉节拍。这里在创建 GLFW/GLX 之前设置
-// __NV_PRIME_RENDER_OFFLOAD / __GLX_VENDOR_LIBRARY_NAME，把窗口切到独显。
+// When the window defaults to the Intel iGPU, iGPU/Xorg rendering competes for CPU with the single-threaded physics thread,
+// showing up as window frame drops and missed ticks in the 200 Hz state stream. Here __NV_PRIME_RENDER_OFFLOAD /
+// __GLX_VENDOR_LIBRARY_NAME are set before GLFW/GLX is created, switching the window to the discrete GPU.
 constexpr int kGpuOffloadDisabled = 0;
 constexpr int kGpuOffloadAuto = 1;
 constexpr int kGpuOffloadForced = 2;
@@ -86,8 +86,8 @@ bool EnvIsFalsy(const char* value) {
           StrCaseEqual(value, "off") || StrCaseEqual(value, "no"));
 }
 
-// 只接受本地 Unix socket 形式：":N" 或 "unix:N"。远程/SSH 转发显示
-// （host:N、localhost:N）视为不可用，避免在 ssh -X 下误启用 PRIME。
+// Only accept the local Unix socket form: ":N" or "unix:N". Remote/SSH-forwarded displays
+// (host:N, localhost:N) are treated as unavailable, to avoid enabling PRIME by mistake under ssh -X.
 bool ParseLocalDisplay(const char* display, long* number) {
   if (display == nullptr || number == nullptr) {
     return false;
@@ -122,8 +122,8 @@ bool GlobHasMatch(const char* pattern) {
   return found;
 }
 
-// 扫描 /proc，确认该显示号是否由 Xvfb 提供。覆盖 xvfb-run，以及
-// scripts/run.sh 在没有 DISPLAY 时直接启动的 "Xvfb :99"。
+// Scan /proc to check whether this display number is provided by Xvfb. Covers xvfb-run, and
+// the "Xvfb :99" that scripts/run.sh starts directly when there is no DISPLAY.
 bool XvfbOwnsDisplay(long display_number) {
   DIR* proc = ::opendir("/proc");
   if (proc == nullptr) {
@@ -196,7 +196,7 @@ bool IsWaylandSession() {
   return EnvNonEmpty("WAYLAND_DISPLAY") != nullptr;
 }
 
-// 返回 nullptr 表示可以启用；否则返回跳过原因。
+// Returns nullptr if it can be enabled; otherwise returns the reason for skipping.
 const char* AutoSkipReason() {
   const char* display = EnvNonEmpty("DISPLAY");
   if (display == nullptr) {
@@ -227,7 +227,7 @@ const char* AutoSkipReason() {
 }  // namespace
 
 void ApplyGpuOffloadEnvironment(const SimViewerOptions& options) {
-  // 进程内只应用一次：构造阶段调用后，Run() 里的兜底调用直接返回。
+  // Applied only once per process: after the call during construction, the fallback call in Run() returns immediately.
   static std::atomic<bool> applied{false};
   if (applied.exchange(true)) {
     return;
@@ -252,7 +252,7 @@ void ApplyGpuOffloadEnvironment(const SimViewerOptions& options) {
     return;
   }
 
-  // 外部已显式设置的环境变量优先，只补齐缺失的一半。
+  // Environment variables already set explicitly from outside take priority; only fill in the missing half.
   if (preset_offload != nullptr && EnvIsFalsy(preset_offload)) {
     std::cout << "[mj_sim] viewer.gpu_offload=" << mode
               << ": external env override kept (" << kPrimeOffloadEnv << "="
@@ -283,7 +283,7 @@ void ApplyGpuOffloadEnvironment(const SimViewerOptions& options) {
       return;
     }
   } else {
-    // 强制模式仍然设置，但对明显不可用的环境给出警告。
+    // Force mode still sets them, but warns about obviously unusable environments.
     const char* display = EnvNonEmpty("DISPLAY");
     if (display == nullptr) {
       std::cout << "[mj_sim] viewer.gpu_offload=2: DISPLAY is unset; GLFW may fail"
@@ -313,7 +313,7 @@ void ApplyGpuOffloadEnvironment(const SimViewerOptions& options) {
 MujocoSimBase* MujocoSimBase::controller_instance_ = nullptr;
 
 MujocoSimBase::MujocoSimBase() : m_(nullptr), d_(nullptr), is_record_(false), running_(false) {
-  // MuJoCo 控制回调无法携带用户数据，这里保存当前实例，供 StaticComputeControl 转发。
+  // The MuJoCo control callback cannot carry user data, so the current instance is saved here for StaticComputeControl to forward to.
   controller_instance_ = this;
 }
 
@@ -337,16 +337,16 @@ MujocoSimBase::~MujocoSimBase() {
 void MujocoSimBase::Run() {
   std::printf("MuJoCo version %s\n", mj_versionString());
   if (mjVERSION_HEADER != mj_version()) {
-    // 头文件和动态库版本不一致会导致结构体布局不匹配，必须直接终止。
+    // A version mismatch between the headers and the shared library causes mismatched struct layouts, so terminate immediately.
     mju_error("Headers and library have different versions");
   }
 
-  // 扫描与可执行文件同目录下的 MuJoCo 插件，支持后续扩展自定义 actuator/sensor。
+  // Scan for MuJoCo plugins in the same directory as the executable, to support future custom actuators/sensors.
   ScanPluginLibraries();
 
-  // 无窗口（headless）模式：不创建窗口、不接触 OpenGL，物理循环直接跑在
-  // 当前（主）线程。WSL2 下 WSLg 的 d3d12/swrast 栈在渲染负载下会崩
-  // （D3D12: Removing Device -> SIGSEGV，甚至拖死宿主机），默认自动启用。
+  // Windowless (headless) mode: no window is created and OpenGL is never touched; the physics loop runs directly on
+  // the current (main) thread. Under WSL2, WSLg's d3d12/swrast stack crashes under render load
+  // (D3D12: Removing Device -> SIGSEGV, even taking down the host), so it is enabled automatically by default.
   if (DetectHeadlessMode()) {
     headless_ = true;
     std::printf("[mj_sim] headless mode: no window, no OpenGL; physics/ROS keep running.\n");
@@ -355,9 +355,9 @@ void MujocoSimBase::Run() {
     return;
   }
 
-  // 窗口/GPU 路径：PRIME offload 环境变量必须在创建 GLFW 窗口之前设置。
-  // 正常路径已在派生类构造阶段应用；此处对未来的直接派生类再调用一次，
-  // 函数内的一次性 guard 保证不会重复 setenv/打印。
+  // Window/GPU path: the PRIME offload environment variables must be set before the GLFW window is created.
+  // The normal path already applied them during derived-class construction; it is called again here for future direct derived classes,
+  // and the one-time guard inside the function ensures no repeated setenv/printing.
   ::ApplyGpuOffloadEnvironment(viewer_options_);
 
   mjvCamera cam;
@@ -368,15 +368,15 @@ void MujocoSimBase::Run() {
   mjv_defaultPerturb(&pert);
 
   sim_ = std::make_unique<mj::Simulate>(std::make_unique<mj::GlfwAdapter>(), &cam, &opt, &pert, false);
-  // 必须在 RenderLoop() 之前应用：UI 主题/字体/垂直同步由 RenderLoop 启动时读入。
+  // Must be applied before RenderLoop(): UI theme/font/vsync are read in when RenderLoop starts.
   ApplyStartupOptions();
 
   const char* filename = xml_path.c_str();
   std::cout << "It will load xml file at path: " << filename << std::endl;
   running_ = true;
-  // 物理线程负责加载模型和推进仿真；当前线程进入 GUI 渲染循环。
+  // The physics thread loads the model and advances the simulation; the current thread enters the GUI render loop.
   physics_thread_ = std::thread(&MujocoSimBase::RunPhysicsThread, this, filename);
-  // 线程名便于用 /proc 或调试器分辨物理/渲染/ROS 线程（同名进程下只有一个主线程名）。
+  // Thread names make it easy to tell physics/render/ROS threads apart in /proc or a debugger (in a same-named process only the main thread has the name).
   pthread_setname_np(physics_thread_.native_handle(), "mj_physics");
 
   sim_->RenderLoop();
@@ -390,8 +390,8 @@ void MujocoSimBase::Run() {
 }
 
 bool MujocoSimBase::DetectHeadlessMode() {
-  // 1) 环境变量显式开关优先：ZL_ROBOT_HEADLESS=0/false/off/no 强制窗口模式，
-  //    其它非空值（1/true/on/yes/...）强制 headless。
+  // 1) The explicit environment variable switch takes priority: ZL_ROBOT_HEADLESS=0/false/off/no forces window mode,
+  //    any other non-empty value (1/true/on/yes/...) forces headless.
   const char* env = std::getenv("ZL_ROBOT_HEADLESS");
   if (env != nullptr && env[0] != '\0') {
     std::string value(env);
@@ -403,9 +403,9 @@ bool MujocoSimBase::DetectHeadlessMode() {
     return true;
   }
 
-  // 2) 未显式设置时按环境自动判定：WSL2 的 WSLg 走 Mesa d3d12/swrast 翻译
-  //    层，在 MuJoCo 窗口渲染负载下会丢 D3D12 设备并段错误，因此 WSL2
-  //    默认 headless。需要窗口画面请到原生 Ubuntu 运行。
+  // 2) When not set explicitly, decide automatically from the environment: WSL2's WSLg goes through the Mesa d3d12/swrast translation
+  //    layer, which loses the D3D12 device and segfaults under MuJoCo window render load, so WSL2
+  //    defaults to headless. Run on native Ubuntu if you need the window.
   std::ifstream version("/proc/version");
   std::string line;
   if (std::getline(version, line)) {
@@ -424,8 +424,8 @@ void MujocoSimBase::RunHeadless() {
 
   running_ = true;
 
-  // 先加载模型再创建 Simulate：headless 下没有窗口可以显示 "loading" 状态，
-  // 也避免模型加载失败时留下半初始化的对象。
+  // Load the model before creating Simulate: in headless mode there is no window to show a "loading" state,
+  // and it also avoids leaving half-initialized objects behind when model loading fails.
   m_ = LoadModel(filename);
   if (m_ != nullptr) {
     d_ = mj_makeData(m_);
@@ -437,31 +437,31 @@ void MujocoSimBase::RunHeadless() {
   mjv_defaultOption(&opt);
   mjvPerturb pert;
   mjv_defaultPerturb(&pert);
-  // 派生类仍然依赖 sim_ 的 mtx / exitrequest / 深度相机槽位等无 GL 能力，
-  // 因此 headless 也要创建 Simulate，只是把 UI 适配器换成 NullUIAdapter。
+  // Derived classes still rely on sim_'s non-GL capabilities such as mtx / exitrequest / depth camera slots,
+  // so Simulate is created in headless mode too, just with the UI adapter replaced by NullUIAdapter.
   sim_ = std::make_unique<mj::Simulate>(std::make_unique<mj::NullUIAdapter>(), &cam, &opt, &pert,
                                         false);
-  // headless 仍需应用 dynamics.start_paused/busywait/refresh_rate；viewer.* 不影响物理。
+  // headless still needs dynamics.start_paused/busywait/refresh_rate applied; viewer.* doesn't affect physics.
   ApplyStartupOptions();
 
   if (m_ != nullptr && d_ != nullptr) {
-    // 初始姿态必须在 LoadHeadless 之前写入：加载时会拷贝一份 qpos 缓存和
-    // 历史缓冲的初始状态。
+    // The initial pose must be written before LoadHeadless: loading copies a qpos cache and
+    // the initial state of the history buffer.
     InitRobotState(d_);
-    // 无窗口加载：只重建数据缓存与历史缓冲，不建场景/GL 上下文/UI。
+    // Windowless load: only rebuild the data cache and history buffer; no scene/GL context/UI.
     sim_->LoadHeadless(m_, d_, filename);
-    // 加载完成后才能覆盖 LoadOnRenderThread 依据 XML 选出的实时倍率档位。
+    // Only after loading completes can the real-time factor level chosen by LoadOnRenderThread from the XML be overridden.
     ApplyPostLoadOptions();
-    // 必须等模型加载成功后才能解析关节、执行器和传感器索引。
+    // Joint, actuator and sensor indices can only be parsed after the model loads successfully.
     InitInterface();
     InitCamera();
-    // 根据初始状态做一次正向动力学，确保传感器和派生量有效。
+    // Run forward dynamics once from the initial state, to make sure sensors and derived quantities are valid.
     mj_forward(m_, d_);
   } else {
     std::printf("Model loading failed, simulation idles: %s\n", filename);
   }
 
-  // 物理循环直接跑在主线程：没有渲染线程，也不会有人调用 RenderLoop。
+  // The physics loop runs directly on the main thread: there is no render thread, and nobody calls RenderLoop.
   RunPhysicsLoop();
 
   running_ = false;
@@ -473,7 +473,7 @@ void MujocoSimBase::ApplyStartupOptions() {
     return;
   }
 
-  // ---- viewer：只影响窗口与界面显示 ----
+  // ---- viewer: only affects the window and UI display ----
   const SimViewerOptions& v = viewer_options_;
   sim_->ui0_enable = v.ui0_enable ? 1 : 0;
   sim_->ui1_enable = v.ui1_enable ? 1 : 0;
@@ -486,14 +486,14 @@ void MujocoSimBase::ApplyStartupOptions() {
   sim_->vsync = v.vsync ? 1 : 0;
   sim_->pause_update = v.pause_update ? 1 : 0;
   if (v.font >= 0) {
-    // 显式配置字体档位；-1（默认）时保持 RenderLoop 的 DPI 自动推断。
+    // Font scale explicitly configured; at -1 (default) RenderLoop's DPI auto-inference is kept.
     if (v.font > kMaxFontIndex) {
       std::printf("viewer.font=%d 超出 0..%d，按 %d（300%%）处理\n", v.font, kMaxFontIndex, kMaxFontIndex);
     }
     sim_->font = std::min(v.font, kMaxFontIndex);
   }
 
-  // ---- dynamics：只影响物理线程的推进节奏与运行状态 ----
+  // ---- dynamics: only affects the physics thread's stepping pace and run state ----
   const SimDynamicsOptions& d = dynamics_options_;
   sim_->run = d.start_paused ? 0 : 1;
   sim_->busywait = d.busywait ? 1 : 0;
@@ -506,12 +506,12 @@ void MujocoSimBase::ApplyPostLoadOptions() {
   }
   const double percent = dynamics_options_.realtime_percent;
   if (percent <= 0.0) {
-    return;  // 未配置：沿用 XML 里 vis/global realtime 决定的档位。
+    return;  // not configured: keep the level determined by vis/global realtime in the XML.
   }
 
   const std::unique_lock<std::recursive_mutex> lock(sim_->mtx);
   sim_->real_time_index = NearestRealtimeIndex(percent);
-  // 通知物理线程重新对齐同步基准，避免换档瞬间按新的目标倍率追赶历史步数。
+  // Tell the physics thread to realign the sync reference, so it doesn't chase historical steps at the new target factor right after switching levels.
   sim_->speed_changed = true;
   std::printf("dynamics.realtime_percent=%.1f%% -> Simulate 档位 %g%%\n", percent,
               static_cast<double>(mj::Simulate::percentRealTime[sim_->real_time_index]));
@@ -522,18 +522,18 @@ void MujocoSimBase::RunPhysicsThread(const char* filename) {
     sim_->LoadMessage(filename);
     m_ = LoadModel(filename);
     if (m_) {
-      // mjData 保存当前仿真状态，包括 qpos/qvel/ctrl/sensordata。
+      // mjData holds the current simulation state, including qpos/qvel/ctrl/sensordata.
       d_ = mj_makeData(m_);
     }
     if (d_) {
       InitRobotState(d_);
       sim_->Load(m_, d_, filename);
-      // 加载完成后才能覆盖 LoadOnRenderThread 依据 XML 选出的实时倍率档位。
+      // Only after loading completes can the real-time factor level chosen by LoadOnRenderThread from the XML be overridden.
       ApplyPostLoadOptions();
-      // 必须等模型加载成功后才能解析关节、执行器和传感器索引。
+      // Joint, actuator and sensor indices can only be parsed after the model loads successfully.
       InitInterface();
       InitCamera();
-      // 根据初始状态做一次正向动力学，确保传感器和派生量有效。
+      // Run forward dynamics once from the initial state, to make sure sensors and derived quantities are valid.
       mj_forward(m_, d_);
     } else {
       sim_->LoadMessageClear();
@@ -544,10 +544,10 @@ void MujocoSimBase::RunPhysicsThread(const char* filename) {
 }
 
 void MujocoSimBase::StaticComputeControl(const mjModel* m, mjData* d) {
-  // MuJoCo 调用的是全局函数指针，这里再转发到当前实例的虚函数。
+  // MuJoCo calls a global function pointer; forward it here to the current instance's virtual function.
   if (controller_instance_) {
     controller_instance_->ComputeControl(m, d);
-    // 紧跟在写 ctrl 之后，赶在 MuJoCo 读取 d->ctrl 之前做后处理（执行延迟等）。
+    // Right after writing ctrl, and before MuJoCo reads d->ctrl, do post-processing (actuation delay, etc.).
     controller_instance_->PostComputeControl(m, d);
   }
 }
@@ -557,12 +557,12 @@ void MujocoSimBase::RunPhysicsLoop() {
   std::chrono::time_point<mj::Simulate::Clock> syncCPU;
   double sync_sim = 0;
 
-  // 注册 MuJoCo 控制回调。每次 mj_step 内部都会调用 StaticComputeControl。
+  // Register the MuJoCo control callback. StaticComputeControl is called inside every mj_step.
   mjcb_control = StaticComputeControl;
 
   while (!sim_->exitrequest.load()) {
     if (sim_->uiloadrequest.load()) {
-      // GUI 中重新加载模型时，重新创建 mjModel/mjData，并重建派生类接口索引。
+      // When the model is reloaded in the GUI, recreate mjModel/mjData and rebuild the derived class's interface indices.
       sim_->uiloadrequest.fetch_sub(1);
       sim_->LoadMessage(sim_->filename);
       mjModel* mnew = LoadModel(sim_->filename);
@@ -571,14 +571,14 @@ void MujocoSimBase::RunPhysicsLoop() {
         dnew = mj_makeData(mnew);
       if (dnew) {
         sim_->Load(mnew, dnew, sim_->filename);
-        // GUI 重载同样会重置实时倍率档位，这里再应用一次。
+        // A GUI reload also resets the real-time factor level, so apply it again here.
         ApplyPostLoadOptions();
         mj_deleteData(d_);
         mj_deleteModel(m_);
         m_ = mnew;
         d_ = dnew;
         InitRobotState(d_);
-        // 新模型的关节/执行器地址可能变化，必须重新初始化接口映射。
+        // The joint/actuator addresses of the new model may change, so the interface mapping must be reinitialized.
         InitInterface();
         InitCamera();
         mj_forward(m_, d_);
@@ -587,7 +587,7 @@ void MujocoSimBase::RunPhysicsLoop() {
       }
     }
 
-    // 根据 GUI busywait 设置选择让出 CPU 或短暂睡眠。
+    // Yield the CPU or sleep briefly depending on the GUI busywait setting.
     if (sim_->run && sim_->busywait) {
       std::this_thread::yield();
     } else {
@@ -597,7 +597,7 @@ void MujocoSimBase::RunPhysicsLoop() {
     {
       const std::unique_lock<std::recursive_mutex> lock(sim_->mtx);
       if (m_) {
-        // 外部复位（/robot/sim/reset）：在物理线程内重置，避免与 mj_step 竞争。
+        // External reset (/robot/sim/reset): reset inside the physics thread, to avoid racing with mj_step.
         if (external_reset_requested_.exchange(false)) {
           mj_resetData(m_, d_);
           InitRobotState(d_);
@@ -607,7 +607,7 @@ void MujocoSimBase::RunPhysicsLoop() {
           sim_->speed_changed = false;
         }
         if (sim_->run) {
-          // 在步进前给派生类机会发布状态、读取 ROS 命令或同步外部数据。
+          // Before stepping, give the derived class a chance to publish state, read ROS commands or sync external data.
           ExchangeMessages(sync_sim);
 
           bool stepped = false;
@@ -616,7 +616,7 @@ void MujocoSimBase::RunPhysicsLoop() {
           double elapsedSim = d_->time - sync_sim;
           double slowdown = 100 / sim_->percentRealTime[sim_->real_time_index];
 
-          // 当仿真时间和 CPU 时间明显错位时，重置同步基准，避免追赶过多历史步。
+          // When sim time and CPU time are clearly out of step, reset the sync reference to avoid chasing too many historical steps.
           bool misaligned = std::abs(Seconds(elapsedCPU).count() / slowdown - elapsedSim) > syncMisalign;
 
           if (elapsedSim < 0 || elapsedCPU.count() < 0 || syncCPU.time_since_epoch().count() == 0 || misaligned ||
@@ -630,7 +630,7 @@ void MujocoSimBase::RunPhysicsLoop() {
             double prevSim = d_->time;
             double refreshTime = simRefreshFraction / sim_->refresh_rate;
 
-            // 在单个显示刷新周期内尽量推进足够多的物理步，使仿真接近目标实时倍率。
+            // Within one display refresh period, advance as many physics steps as needed so the simulation approaches the target real-time factor.
             while (Seconds((d_->time - sync_sim) * slowdown) < mj::Simulate::Clock::now() - syncCPU &&
                    mj::Simulate::Clock::now() - startCPU < Seconds(refreshTime)) {
               if (!measured && elapsedSim) {
@@ -644,11 +644,11 @@ void MujocoSimBase::RunPhysicsLoop() {
           }
 
           if (stepped) {
-            // 保存历史轨迹，供 MuJoCo GUI 中的可视化/曲线工具使用。
+            // Save the history trajectory, for the visualization/plot tools in the MuJoCo GUI.
             sim_->AddToHistory();
           }
         } else {
-          // 暂停时仍做 forward，保证拖拽、扰动或 UI 修改后传感器显示是最新的。
+          // Still run forward while paused, so sensor displays are up to date after dragging, perturbations or UI changes.
           mj_forward(m_, d_);
           sim_->speed_changed = true;
         }
@@ -661,7 +661,7 @@ mjModel* MujocoSimBase::LoadModel(const char* file) {
   char load_err[kErrorLength] = "";
   mjModel* mnew = nullptr;
 
-  // 支持加载二进制 MJB 或 XML。当前 robot_sim 默认使用 XML，便于调试模型配置。
+  // Supports loading binary MJB or XML. robot_sim currently uses XML by default, which makes debugging the model config easier.
   if (std::strlen(file) > 4 && !std::strncmp(file + std::strlen(file) - 4, ".mjb", 4)) {
     mnew = mj_loadModel(file, nullptr);
     if (!mnew) {
@@ -679,7 +679,7 @@ mjModel* MujocoSimBase::LoadModel(const char* file) {
 }
 
 void MujocoSimBase::ScanPluginLibraries() {
-  // 先打印已经静态链接到可执行文件中的插件，便于确认插件注册状态。
+  // First print the plugins already statically linked into the executable, to confirm plugin registration.
   int nplugin = mjp_pluginCount();
   if (nplugin) {
     std::printf("Built-in plugins:\n");
@@ -689,7 +689,7 @@ void MujocoSimBase::ScanPluginLibraries() {
   }
   const std::string sep = "/";
 
-  // 再尝试扫描 ${EXECDIR}/mujoco_plugin。${EXECDIR} 是当前可执行文件所在目录。
+  // Then try to scan ${EXECDIR}/mujoco_plugin. ${EXECDIR} is the directory of the current executable.
   const std::string executable_dir = GetExecutableDir();
   if (executable_dir.empty()) {
     return;
@@ -726,14 +726,14 @@ std::string MujocoSimBase::GetExecutableDir() {
         success = true;
       } else if (written == -1) {
         if (errno == EINVAL) {
-          // path 已经不是符号链接，直接使用。
+          // path is no longer a symlink; use it directly.
           return path;
         }
 
         std::cerr << "error while resolving executable path: " << strerror(errno) << '\n';
         return "";
       } else {
-        // 缓冲区不够，扩容后重试。
+        // Buffer too small; grow it and retry.
         buf_size *= 2;
       }
     }
@@ -749,6 +749,6 @@ std::string MujocoSimBase::GetExecutableDir() {
       return realpath.substr(0, i);
     }
   }
-  // 找不到可执行文件目录时返回空，避免从文件系统根目录开始扫描插件。
+  // Return empty when the executable directory can't be found, to avoid scanning for plugins from the filesystem root.
   return "";
 }

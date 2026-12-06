@@ -11,22 +11,22 @@
 
 namespace sim_z01_std_robocup {
 
-// 多机器人仿真有 7 个 rclcpp::Node（1 个主节点 + 6 台机器人），共用一个
-// SingleThreadedExecutor 和一条 spin 线程。
+// The multi-robot simulation has 7 rclcpp::Nodes (1 main node + 6 robots), sharing one
+// SingleThreadedExecutor and one spin thread.
 //
-// 与单机器人仿真（SimNodeBase::RunRosExecutor 用 spin_once(1ms)）的差异：
-// 6 台 × 200Hz 命令 ≈ 1200 msg/s，spin_once 每毫秒只处理一个回调会积压，
-// 这里用 spin_some() 把"当前就绪的回调"一次处理完（没有工作时最多等 500µs）。
+// Difference from the single-robot simulation (SimNodeBase::RunRosExecutor uses spin_once(1ms)):
+// 6 robots × 200Hz commands ≈ 1200 msg/s; spin_once handling only one callback per millisecond would back up,
+// so spin_some() is used here to handle all "currently ready callbacks" at once (waiting at most 500µs when there is no work).
 class SimRosExecutor {
  public:
   explicit SimRosExecutor(std::function<void()> on_shutdown = {});
   ~SimRosExecutor();
 
-  // 必须在 Start() 之前调用。
+  // Must be called before Start().
   void AddNode(const rclcpp::Node::SharedPtr& node);
-  // 起 spin 线程。
+  // Start the spin thread.
   void Start();
-  // 停止 spin 线程并在退出前执行 on_shutdown（用于置 sim_->exitrequest）。
+  // Stop the spin thread and run on_shutdown before exiting (used to set sim_->exitrequest).
   void Stop();
 
  private:

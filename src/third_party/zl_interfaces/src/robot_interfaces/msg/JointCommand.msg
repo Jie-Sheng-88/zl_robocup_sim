@@ -1,20 +1,20 @@
-# 单个逻辑关节命令。
-# 该消息描述上层控制意图，不包含 motor_id、slave_id、通道号等硬件映射字段。
+# Command for a single logical joint.
+# This message describes upper-level control intent and contains no hardware mapping fields such as motor_id, slave_id or channel number.
 
-# 关节唯一名称，必须与 robot_joints.yaml 中的 name 保持一致。
+# Unique joint name; must match the name field in robot_joints.yaml.
 string joint_name
 
-# 目标位置：旋转关节单位 rad，直线关节单位 m。
+# Target position: rad for revolute joints, m for prismatic joints.
 float32 position
-# 目标速度：旋转关节单位 rad/s，直线关节单位 m/s。
+# Target velocity: rad/s for revolute joints, m/s for prismatic joints.
 float32 velocity
-# 目标力矩/推力：旋转关节单位 Nm，直线关节单位 N。
+# Target torque/force: Nm for revolute joints, N for prismatic joints.
 float32 effort
 
-# 位置环比例增益。允许为 0，不能为负。
+# Position-loop proportional gain. May be 0, must not be negative.
 float32 kp
-# 速度/阻尼增益。允许为 0，不能为负。
+# Velocity/damping gain. May be 0, must not be negative.
 float32 kd
 
-# 是否请求该关节使能。最终是否允许使能仍需经过 command_router/control/driver 安全判断。
+# Whether to request enabling this joint. Whether enabling is actually allowed is still subject to command_router/control/driver safety checks.
 bool enable

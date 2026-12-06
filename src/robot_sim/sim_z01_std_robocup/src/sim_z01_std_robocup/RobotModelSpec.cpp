@@ -9,13 +9,13 @@
 namespace sim_z01_std_robocup {
 namespace {
 
-// 单机模板命名：全部来自 Z01_std_parallel_ankle 的生成头（该模型与
-// Z01_std_football_player 的机器人本体逐字相同）。
+// Single-robot template names: all from the generated header of Z01_std_parallel_ankle (that model's robot body is
+// identical, word for word, to Z01_std_football_player's).
 constexpr const char* kPrefixFormat = "robot_%02d_";
 constexpr const char* kRosPrefixFormat = "/robot_%02d";
 
-// 对外统一关节名：本模型没有 waist_pitch/waist_roll 执行器，踝关节对外统一叫
-// left/right_ankle_pitch|roll（MuJoCo 内部为 left/right_ankle_1|2）。
+// Unified external joint names: this model has no waist_pitch/waist_roll actuators; the ankle joints are uniformly called
+// left/right_ankle_pitch|roll externally (left/right_ankle_1|2 inside MuJoCo).
 const std::vector<std::string>& ControlJointNamesImpl() {
   static const std::vector<std::string> kNames = {
       "head_yaw",            "head_pitch",           "left_shoulder_pitch", "left_shoulder_roll",
@@ -66,7 +66,7 @@ RobotModelSpec MakeRobotModelSpec(int index) {
 const std::vector<std::string>& ControlJointNames() { return ControlJointNamesImpl(); }
 
 const sim_common::JointStatesLayout& PublishedJointStatesLayout() {
-  // 两个 waist 关节未建模，作为零状态占位插在 waist_yaw 之前（与 football_player 一致）。
+  // The two waist joints are not modeled; they are inserted as zero-state placeholders before waist_yaw (same as football_player).
   static const sim_common::JointStatesLayout kLayout = sim_common::BuildJointStatesLayout(
       ControlJointNamesImpl(),
       {sim_common::PlaceholdersBefore("waist_yaw", {"waist_pitch", "waist_roll"})});
@@ -74,8 +74,8 @@ const sim_common::JointStatesLayout& PublishedJointStatesLayout() {
 }
 
 const std::array<motor_spec::MotorSpec, RobotModelSpec::kJointCount>& MotorSpecs() {
-  // 与 sim_z01_std_football_player 的电机表一致：Z01_std 量产版 TN 数据暂缺，
-  // 用占位规格（不限幅、不削减），拿到实测电机数据后再替换。
+  // Same motor table as sim_z01_std_football_player: TN data for the Z01_std production version is not available yet,
+  // so placeholder specs are used (no limiting, no derating); replace once measured motor data is available.
   static const std::array<motor_spec::MotorSpec, RobotModelSpec::kJointCount> kSpecs = {
       motor_spec::kMotorEncos2806,
       motor_spec::kMotorEncos2806,
@@ -111,11 +111,11 @@ const std::array<motor_spec::MotorSpec, RobotModelSpec::kJointCount>& MotorSpecs
 }
 
 void ValidateAgainstGeneratedHeader() {
-  // Z01_std_robocup.h 里只有 robot_01 那一份名字：header_generator 只取第一个
-  // <actuator>/<sensor> 块，而 6 台机器人各自是一个子模型文件（xml/robots/robot_0X.xml）。
-  // 因此这里逐名比对 robot_01，校验"前缀 + 模板名"的拼接规则与模型完全一致
-  // （模板改名、前缀写错都会在这里立刻暴露），另外用 kCameraNum 校验台数
-  // （camera 是 findall，6 台的都能看到）。
+  // Z01_std_robocup.h only has the names of robot_01: header_generator only takes the first
+  // <actuator>/<sensor> block, and each of the 6 robots is its own sub-model file (xml/robots/robot_0X.xml).
+  // So here each name is compared against robot_01, checking that the "prefix + template name" concatenation rule matches the model exactly
+  // (a renamed template or mistyped prefix is exposed right here), and kCameraNum is used to check the robot count
+  // (camera uses findall, so all 6 robots' cameras are visible).
   const int header_joints = static_cast<int>(Z01_std_robocup::kJointsNum);
   if (header_joints != RobotModelSpec::kJointCount) {
     throw std::runtime_error("Z01_std_robocup 单机关节数 " + std::to_string(header_joints) +

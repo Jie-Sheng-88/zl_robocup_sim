@@ -1,7 +1,7 @@
-# 故障复位原因或人工确认说明。
+# Fault reset reason or manual acknowledgement note.
 string reason
 ---
-# 是否成功接受故障复位请求。
+# Whether the fault reset request was accepted.
 bool success
-# 成功或失败的说明。
+# Description of success or failure.
 string message

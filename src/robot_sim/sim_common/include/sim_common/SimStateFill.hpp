@@ -1,12 +1,12 @@
 #pragma once
 
-// SimStateFill 把"MuJoCo 状态 -> ROS 消息"的填充逻辑抽成自由函数：
-// 单机器人仿真（SimNodeBase）与多机器人仿真（sim_z01_std_robocup 的
-// RobotRosChannel）都从这里取同一份实现，避免关节状态/IMU 语义出现两份副本。
+// SimStateFill extracts the "MuJoCo state -> ROS message" filling logic into free functions:
+// both the single-robot simulation (SimNodeBase) and the multi-robot simulation (sim_z01_std_robocup's
+// RobotRosChannel) take the same implementation from here, avoiding two copies of the joint state/IMU semantics.
 //
-// 这些函数的入参都是内部数组约定（与 robot_header 的 SystemQ/SystemDq/SystemTau
-// 一致）：q = [base_pos(3), base_quat(x,y,z,w)(4), joints(n)]，
-// dq/tau = [base_vel(3), gyro(3), joints(n)]。
+// The inputs of these functions all follow the internal array convention (consistent with robot_header's SystemQ/SystemDq/SystemTau
+// ): q = [base_pos(3), base_quat(x,y,z,w)(4), joints(n)],
+// dq/tau = [base_vel(3), gyro(3), joints(n)].
 
 #include <string>
 #include <vector>
@@ -23,10 +23,10 @@
 
 namespace sim_common {
 
-// 把仿真关节状态写入 JointStates 消息。
-// sim_joint_commands 的顺序与 joint_states_layout 的仿真关节顺序一致；
-// enabled 语义由 joint_enabled_requires_enable_control 决定（狗形包要求
-// enable_control 与关节使能同时成立，人形包只看关节使能位）。
+// Write the sim joint states into the JointStates message.
+// The order of sim_joint_commands matches the sim joint order of joint_states_layout;
+// the enabled semantics are decided by joint_enabled_requires_enable_control (the quadruped package requires
+// both enable_control and the joint enable to hold; the humanoid package only looks at the joint enable bit).
 inline void FillJointStatesMessage(const std::vector<SimJointCommand>& sim_joint_commands,
                                    const JointStatesLayout& layout,
                                    bool joint_enabled_requires_enable_control,
@@ -51,7 +51,7 @@ inline void FillJointStatesMessage(const std::vector<SimJointCommand>& sim_joint
     state.joint_error = robot_interfaces::msg::JointState::JOINT_ERR_NONE;
     state.error_message.clear();
   }
-  // 占位关节（头部/腰部等未建模关节）固定发布零数据 + 无故障。
+  // Placeholder joints (unmodeled joints such as head/waist) always publish zero data + no fault.
   for (const auto& placeholder : layout.placeholders) {
     out.states[placeholder.msg_index].joint_error =
         robot_interfaces::msg::JointState::JOINT_ERR_NONE;
@@ -59,12 +59,12 @@ inline void FillJointStatesMessage(const std::vector<SimJointCommand>& sim_joint
   }
 }
 
-// 把基座位姿/速度/加速度写入 NavAll（兼容真实 yesense 驱动的字段约定）。
+// Write the base pose/velocity/acceleration into NavAll (compatible with the field conventions of the real yesense driver).
 inline void FillImuMessage(const Eigen::VectorXd& q,
                            const Eigen::VectorXd& dq,
                            const Eigen::Vector3d& acc,
                            yesense_interface::msg::NavAll& out) {
-  // MuJoCo 基座姿态四元数按浮动基座约定读取，再转换为 NavAll 欧拉角字段。
+  // The MuJoCo base attitude quaternion is read by the floating-base convention, then converted into the NavAll Euler angle fields.
   Eigen::Quaterniond quat(q[6], q[3], q[4], q[5]);
   if (quat.norm() < 1.0e-9) {
     quat = Eigen::Quaterniond::Identity();
@@ -73,8 +73,8 @@ inline void FillImuMessage(const Eigen::VectorXd& q,
   }
   const Eigen::Vector3d euler = QuaternionToEulerRPY(quat);
 
-  // NavAll 中 gyro/euler 使用旧 yesense 驱动兼容单位：角速度和欧拉角均为 degree 系。
-  // robot_rl_manager 会在订阅后转换成 rad/s 和 projected_gravity。
+  // In NavAll, gyro/euler use the legacy yesense driver's compatible units: angular velocity and Euler angles are both in degrees.
+  // robot_rl_manager converts them to rad/s and projected_gravity after subscribing.
   out.pos.longitude = q[0];
   out.pos.latitude = q[1];
   out.pos.altitude = q[2];
@@ -101,7 +101,7 @@ inline void FillImuMessage(const Eigen::VectorXd& q,
   out.euler.yaw = euler[2] * 180.0 / M_PI;
 }
 
-// 用模型里的相机参数填充 CameraInfo（分辨率与 fovy 直接读模型，避免与 XML 手动同步）。
+// Fill CameraInfo with the camera parameters from the model (resolution and fovy are read directly from the model, avoiding manual sync with the XML).
 inline void FillCameraInfoMessage(const mjModel& model, int cam_id,
                                   const std::string& frame_id,
                                   sensor_msgs::msg::CameraInfo& out) {
@@ -112,10 +112,10 @@ inline void FillCameraInfoMessage(const mjModel& model, int cam_id,
   const int height = model.cam_resolution[cam_id * 2 + 1];
   const double fovy = model.cam_fovy[cam_id];
 
-  // 计算焦距（像素单位）。注意 mjModel::cam_fovy 单位为度（见 mjmodel.h），
-  // 需先换算为弧度再计算，否则相机内参与渲染不一致。
+  // Compute the focal length (in pixels). Note mjModel::cam_fovy is in degrees (see mjmodel.h),
+  // so it must be converted to radians first, otherwise the camera intrinsics won't match the rendering.
   const double fy = (height / 2.0) / std::tan(fovy * M_PI / 360.0);
-  const double fx = fy;  // 假设正方形像素
+  const double fx = fy;  // assume square pixels
 
   out.header.frame_id = frame_id;
   out.width = width;
@@ -130,7 +130,7 @@ inline void FillCameraInfoMessage(const mjModel& model, int cam_id,
   out.k[7] = 0.0;
   out.k[8] = 1.0;
 
-  // 无畸变
+  // No distortion
   out.d.resize(0);
   out.distortion_model = "plumb_bob";
 }

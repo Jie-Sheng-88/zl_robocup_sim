@@ -193,11 +193,11 @@ std::ostream & print_matrix(std::ostream & s, const Derived& _m, const IOFormat&
       {
         std::stringstream sstr;
         sstr.copyfmt(s);
-        //@yyp，打印较小的数直接给0
+        //@yyp: print very small numbers directly as 0
         if(std::abs(m.coeff(i,j))<1e-4){sstr<<"0";}
         else{sstr << static_cast<PrintType>(m.coeff(i,j));}
 
-        // sstr << static_cast<PrintType>(m.coeff(i,j)); //@yyp 此句是原版
+        // sstr << static_cast<PrintType>(m.coeff(i,j)); //@yyp this line is the original version
         width = std::max<Index>(width, Index(sstr.str().length()));
       }
   }

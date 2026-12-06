@@ -7,10 +7,10 @@
 
 namespace sim_common {
 
-// 将旋转四元数转换为 ZYX 内旋欧拉角，返回 {roll, pitch, yaw}（弧度）。
-// 原狗形仿真包返回 {roll,pitch,yaw}，人形包返回 {yaw,pitch,roll}；
-// 两者经各自消费路径映射到 NavAll 的字段完全一致，此处统一为狗形版本的
-// 数学实现（含万向节分支），所有消费方统一按 {roll,pitch,yaw} 读取。
+// Converts a rotation quaternion into ZYX intrinsic Euler angles, returning {roll, pitch, yaw} (radians).
+// The original quadruped sim package returned {roll,pitch,yaw}, the humanoid package {yaw,pitch,roll};
+// both mapped to exactly the same NavAll fields through their own consumption paths, so here they are unified on the quadruped version's
+// math (including the gimbal-lock branch), and all consumers read it as {roll,pitch,yaw}.
 inline Eigen::Vector3d QuaternionToEulerRPY(const Eigen::Quaterniond& quaternion) {
   const Eigen::Matrix3d rotation = quaternion.normalized().toRotationMatrix();
   const double pitch = std::asin(std::clamp(-rotation(2, 0), -1.0, 1.0));

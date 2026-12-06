@@ -1,37 +1,37 @@
-# 单个逻辑关节反馈状态。
-# robot_driver 应把硬件反馈转换为该统一格式后发布，避免上层依赖厂家协议字段。
+# Feedback state of a single logical joint.
+# robot_driver should convert hardware feedback into this unified format before publishing, so upper layers do not depend on vendor protocol fields.
 
-# 关节正常。
+# Joint OK.
 uint8 JOINT_ERR_NONE=0
-# 电机或驱动器底层 motor_error 告警；具体原因见 motor_error 原始码。
+# Low-level motor_error alarm from the motor or driver; see the raw motor_error code for the cause.
 uint8 JOINT_ERR_MOTOR_WARN=1
-# 反馈角度/位置状态非法。为接口兼容保留，当前运行链路不生成该错误码。
+# Feedback angle/position state is invalid. Kept for interface compatibility; the current runtime chain does not generate this error code.
 uint8 JOINT_ERR_INVALID_ANGLE_STATE=2
-# 目标位置、速度或力矩指令超过配置限值；当前作为告警，命令仍会下发。
+# Target position, velocity or torque command exceeds the configured limit; currently treated as a warning and the command is still sent.
 uint8 JOINT_ERR_INVALID_ANGLE_CMD=3
-# 零位缺失或零点状态异常。
+# Zero position missing or zero-point state abnormal.
 uint8 JOINT_ERR_ZERO_ABSENCE=4
 
 
-# 关节唯一名称，必须与 robot_joints.yaml 中的 name 保持一致。
+# Unique joint name; must match the name field in robot_joints.yaml.
 string joint_name
 
-# 当前位置：旋转关节单位 rad，直线关节单位 m。
+# Current position: rad for revolute joints, m for prismatic joints.
 float32 position
-# 当前速度：旋转关节单位 rad/s，直线关节单位 m/s。
+# Current velocity: rad/s for revolute joints, m/s for prismatic joints.
 float32 velocity
-# 当前力矩/推力：旋转关节单位 Nm，直线关节单位 N。
+# Current torque/force: Nm for revolute joints, N for prismatic joints.
 float32 effort
-# 电机温度，单位摄氏度。温度不可用时为 0。
+# Motor temperature in degrees Celsius. 0 when unavailable.
 float32 motor_temp
-# 电机驱动 MOS 温度，单位摄氏度。不可用时为 0。
+# Motor driver MOS temperature in degrees Celsius. 0 when unavailable.
 float32 mos_temp
-# 电机驱动底层故障码，由 Encos/EtherCAT 直接读取，未经映射。
+# Low-level motor driver fault code, read directly from Encos/EtherCAT without mapping.
 uint8 motor_error
 
-# 当前关节是否处于使能状态。
+# Whether the joint is currently enabled.
 bool enabled
-# 当前关节错误码，取值为 JOINT_ERR_* 常量。
+# Current joint error code, one of the JOINT_ERR_* constants.
 uint8 joint_error
-# 人类可读错误说明；无错误时可为空字符串。
+# Human-readable error description; may be an empty string when there is no error.
 string error_message

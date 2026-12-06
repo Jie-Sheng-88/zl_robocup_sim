@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""校验两个 URDF 是否语义等价：
-- 连杆/关节名称集合一致，parent/child 映射一致，关节出现顺序一致
-- 每个连杆/关节的子元素树结构一致（同 tag、同属性；数值按 float 精确比较，注释除外）
+"""Check whether two URDFs are semantically equivalent:
+- the sets of link/joint names match, the parent/child mappings match, and the joint order matches
+- the child element tree of each link/joint matches (same tag, same attributes; numbers compared exactly as float, comments excluded)
 
-用法：
+Usage:
     python3 urdf_verify.py <orig.urdf> <new.urdf> [<orig2> <new2> ...]
 """
 import sys
@@ -17,7 +17,7 @@ NUMERIC_ATTRS = {
 
 
 def canonical(elem):
-    """元素的语义签名：tag + 规范化属性 + 子元素多重集（顺序无关）。"""
+    """Semantic signature of an element: tag + normalized attributes + multiset of child elements (order-independent)."""
     attrs = []
     for k, v in elem.attrib.items():
         if k in NUMERIC_ATTRS:
@@ -30,7 +30,7 @@ def canonical(elem):
 
 
 def compare_roots(a, b):
-    """比较两个已解析的 <robot> 根元素，返回 (errors, stats)。"""
+    """Compare two parsed <robot> root elements; returns (errors, stats)."""
     errors = []
     if a.tag != "robot" or b.tag != "robot":
         return [f"根元素不是 <robot>: {a.tag} vs {b.tag}"], {}

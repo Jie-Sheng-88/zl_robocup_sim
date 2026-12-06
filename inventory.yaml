@@ -1,22 +1,22 @@
-# 设备清单：每台主机承载哪些角色，以及 control/brain 角色的外部工作区路径。
+# Device inventory: which roles each host carries, and the external workspace paths for the control/brain roles.
 #
-# 单机开发保持下面的 sim-host 即可（所有角色都在本机）。
-# 多设备部署时：
-#   1. 按实际 IP / 网卡增加 hosts，roles 决定该主机启动哪些角色；
-#   2. 把 dds.mode 改为 unicast（按 hosts 地址渲染跨机单播 Peers）；
-#   3. roster.yaml 里每台机器人的 control_host / brain_host 填对应主机名。
-# 路径中的 ~ 会展开为当前用户 HOME；也可用环境变量 ZL_ROOT / BRAIN_WS 覆盖。
+# For single-machine development, just keep the sim-host below (all roles run on this machine).
+# For multi-device deployment:
+#   1. Add hosts according to the actual IPs / NICs; roles decide which roles that host starts;
+#   2. Change dds.mode to unicast (cross-machine unicast Peers are rendered from the hosts' addresses);
+#   3. In roster.yaml, set each robot's control_host / brain_host to the corresponding host name.
+# A ~ in paths expands to the current user's HOME; can also be overridden with the ZL_ROOT / BRAIN_WS environment variables.
 version: 1
 
 hosts:
   sim-host:
-    address: 127.0.0.1          # 本机 IP；跨机部署时填实际地址
-    dds_iface: auto             # auto=按默认路由网卡；也可写 eth0 / enp3s0 等
+    address: 127.0.0.1          # This machine's IP; use the actual address for cross-machine deployment
+    dds_iface: auto             # auto = NIC of the default route; can also be eth0 / enp3s0 etc.
     roles: [sim, boundary, match, control, brain]
-    zl_root: ~/zl_robot_lite         # zl_robot 运控工作区（--role control 需要）
-    brain_ws: ~/robocup_brain_demo    # brain/策略工作区（--role brain 需要）
+    zl_root: ~/zl_robot_lite         # zl_robot motion-control workspace (required by --role control)
+    brain_ws: ~/robocup_brain_demo    # brain/strategy workspace (required by --role brain)
 
-  # 多设备示例：取消注释并按实际网络/路径修改。
+  # Multi-device example: uncomment and adjust to your actual network/paths.
   # control-2:
   #   address: 192.168.1.11
   #   dds_iface: auto
@@ -33,7 +33,7 @@ domains:
   external: 100
 
 dds:
-  # local=单机 lo 配置；unicast=按 inventory 地址渲染跨机单播 Peers。
-  # 单机开发保持 local；多设备部署改为 unicast。
+  # local = single-machine lo config; unicast = cross-machine unicast Peers rendered from inventory addresses.
+  # Keep local for single-machine development; change to unicast for multi-device deployment.
   mode: local
   multicast: false

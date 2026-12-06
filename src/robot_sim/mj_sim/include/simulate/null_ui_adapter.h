@@ -23,16 +23,16 @@
 
 namespace mujoco {
 
-// 无窗口（headless）模式下的 UI 适配器：所有接口都是空实现，全程不接触
-// OpenGL/GLFW。用途：
-//   - 没有可用 GL 环境（如 WSL2 的 WSLg d3d12/swrast 栈在渲染负载下崩溃）；
-//   - 纯批处理/联调仿真：只要物理、ROS 话题和 DDS，不需要窗口。
+// UI adapter for windowless (headless) mode: every interface is an empty implementation, never touching
+// OpenGL/GLFW. Uses:
+//   - no usable GL environment (e.g. WSL2's WSLg d3d12/swrast stack crashing under render load);
+//   - pure batch/integration simulation: only physics, ROS topics and DDS are needed, no window.
 //
-// 挂到 Simulate 上后：没有窗口、没有渲染线程、没有深度相机像素，但
-// Simulate::mtx / exitrequest / 深度相机槽位配置等无 GL 能力全部保留。
+// Once attached to Simulate: no window, no render thread, no depth camera pixels, but
+// non-GL capabilities such as Simulate::mtx / exitrequest / depth camera slot configuration are all kept.
 //
-// 注意：RefreshMjrContext 必须保持返回 false——基类默认实现会调用
-// mjr_makeContext 创建 OpenGL 上下文，headless 下绝不能执行。
+// Note: RefreshMjrContext must keep returning false -- the base class default implementation calls
+// mjr_makeContext to create an OpenGL context, which must never run in headless mode.
 class NullUIAdapter : public PlatformUIAdapter {
  public:
   NullUIAdapter();
@@ -65,7 +65,7 @@ class NullUIAdapter : public PlatformUIAdapter {
   int TranslateKeyCode(int key) const override;
   mjtButton TranslateMouseButton(int button) const override;
 
-  // 覆盖基类默认实现：不创建 GL 上下文（mjr_makeContext）。
+  // Overrides the base class default implementation: does not create a GL context (mjr_makeContext).
   bool RefreshMjrContext(const mjModel* m, int fontscale) override;
 };
 

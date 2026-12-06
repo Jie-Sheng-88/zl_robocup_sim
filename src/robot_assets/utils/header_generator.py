@@ -6,7 +6,7 @@ import re
 
 
 def _load_expanded(xml_file):
-    """加载 XML 并展开 <include file="..."/>（同目录递归，如 D040_poc.xml）。"""
+    """Load the XML and expand <include file="..."/> (recursive in the same directory, e.g. D040_poc.xml)."""
     base = os.path.dirname(os.path.abspath(xml_file))
     text = open(xml_file, encoding="utf-8").read()
 
@@ -45,7 +45,7 @@ class MuJoCoConfigGenerator:
         return config
     
     def _extract_actuators(self):
-        """提取所有actuator名称，保持原始顺序"""
+        """Extract all actuator names, keeping the original order"""
         actuators = []
         actuator_elem = self.root.find('actuator')
         if actuator_elem is not None:
@@ -56,7 +56,7 @@ class MuJoCoConfigGenerator:
         return actuators
     
     def _extract_joints_from_actuators(self):
-        """根据actuator名称获取对应的关节名称"""
+        """Get the joint name corresponding to an actuator name"""
         joints = []
         actuator_elem = self.root.find('actuator')
         if actuator_elem is not None:
@@ -67,23 +67,23 @@ class MuJoCoConfigGenerator:
         return joints
     
     def _extract_all_joints(self):
-        """提取所有关节名称（备用）"""
+        """Extract all joint names (fallback)"""
         joints = []
         for joint in self.root.findall('.//joint'):
             joint_name = joint.get('name')
-            if joint_name and joint.get('type') != 'free':  # 排除自由关节
+            if joint_name and joint.get('type') != 'free':  # exclude free joints
                 joints.append(joint_name)
         return joints
     
     def _find_base_body(self):
-        """查找基座体，支持两种浮动基座表示方式"""
+        """Find the base body, supporting both floating-base representations"""
         for body in self.root.findall('.//body'):
-            # 方式1: 检查是否有 type="free" 的 joint 元素
+            # Method 1: check for a joint element with type="free"
             for joint in body.findall('joint'):
                 if joint.get('type') == 'free':
                     return body.get('name', 'Trunk')
             
-            # 方式2: 检查是否有 freejoint 元素
+            # Method 2: check for a freejoint element
             freejoint = body.find('freejoint')
             if freejoint is not None:
                 return body.get('name', 'Trunk')
@@ -91,7 +91,7 @@ class MuJoCoConfigGenerator:
         return "Trunk"
     
     def _extract_sensors(self):
-        """提取传感器配置"""
+        """Extract the sensor configuration"""
         sensors = {}
         sensor_elem = self.root.find('sensor')
         if sensor_elem is not None:
@@ -102,7 +102,7 @@ class MuJoCoConfigGenerator:
         return sensors
     
     def _extract_contact_pairs(self):
-        """提取接触对"""
+        """Extract contact pairs"""
         pairs = []
         contact_elem = self.root.find('contact')
         if contact_elem is not None:
@@ -114,7 +114,7 @@ class MuJoCoConfigGenerator:
         return pairs
     
     def _extract_actuators_torque_limits(self):
-        """从 <motor ctrlrange> 提取力矩限制，按 XML 顺序返回 (min_list, max_list)"""
+        """Extract torque limits from <motor ctrlrange>, returned in XML order as (min_list, max_list)"""
         min_torques = []
         max_torques = []
         actuator_elem = self.root.find('actuator')
@@ -127,13 +127,13 @@ class MuJoCoConfigGenerator:
                         min_torques.append(float(parts[0]))
                         max_torques.append(float(parts[1]))
                         continue
-                # 未定义 ctrlrange 时使用默认值
+                # Use the default value when ctrlrange is not defined
                 min_torques.append(-1.0)
                 max_torques.append(1.0)
         return min_torques, max_torques
     
     def _extract_cameras(self):
-        """提取所有相机名称和分辨率，按在 XML 中出现的顺序返回 [(name, width, height)]"""
+        """Extract all camera names and resolutions, returned as [(name, width, height)] in the order they appear in the XML"""
         cameras = []
         for cam in self.root.findall('.//camera'):
             cam_name = cam.get('name')
@@ -156,14 +156,14 @@ def generate_header(config, output_file, robot_name):
     torque_min = config['actuators_torque_limits'][0]
     torque_max = config['actuators_torque_limits'][1]
     
-    # 验证actuator和joints数量匹配
+    # Verify that the actuator and joint counts match
     if len(actuators) != len(joints):
         print(f"警告: actuator数量({len(actuators)})与关节数量({len(joints)})不匹配!")
     
-    # 创建actuator到joint的映射
+    # Build the actuator-to-joint mapping
     actuator_joint_map = list(zip(actuators, joints))
     
-    # 构建头文件内容，避免在f-string中使用反斜杠
+    # Build the header content, avoiding backslashes inside f-strings
     header_parts = []
     header_parts.append('#pragma once')
     header_parts.append('')
@@ -204,7 +204,7 @@ def generate_header(config, output_file, robot_name):
     header_parts.append(f'const std::string kBaseName = "{config["base_body"]}";')
     header_parts.append('')
     
-    # 传感器配置
+    # Sensor configuration
     sensors = config['sensors']
     header_parts.append('// Sensor configuration')
     header_parts.append(f'const std::string kOrientationSensorName = "{sensors.get("framequat", "")}";')
@@ -213,7 +213,7 @@ def generate_header(config, output_file, robot_name):
     header_parts.append(f'const std::string kAccSensorName = "{sensors.get("accelerometer", "")}";')
     header_parts.append('')
 
-    # 相机配置 — 分辨率直接取自 XML 中 camera 的 resolution 属性
+    # Camera configuration — resolution is taken directly from the camera's resolution attribute in the XML
     cameras = config['cameras']
     cam_count = len(cameras)
     cam_names = [c[0] for c in cameras]
@@ -248,7 +248,7 @@ def generate_header(config, output_file, robot_name):
     
     header_parts.append(f'}} // namespace {robot_name}')
     
-    # 写入文件
+    # Write the file
     with open(output_file, 'w') as f:
         f.write('\n'.join(header_parts))
 
@@ -271,7 +271,7 @@ def main():
     print(f"  - Joints: {len(config['joints_from_actuators'])}")
     print(f"  - Base body: {config['base_body']}")
     
-    # 打印actuator和joint的对应关系
+    # Print the actuator-to-joint correspondence
     print("\nActuator to Joint mapping:")
     for actuator, joint in zip(config['actuators'], config['joints_from_actuators']):
         print(f"  {actuator} -> {joint}")

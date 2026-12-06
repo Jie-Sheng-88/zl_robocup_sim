@@ -8,7 +8,7 @@
 MUJOCO_LOG.TXT
 /robots.env
 
-# 本机私有配置覆盖（存在时优先于 roster.yaml / inventory.yaml）
+# Machine-local private config overrides (take precedence over roster.yaml / inventory.yaml when present)
 /roster.local.yaml
 /inventory.local.yaml
 
@@ -21,7 +21,7 @@ __pycache__/
 .vscode/
 .DS_Store
 
-# upstream sync material（仅本地保留，不随仓库分发）
+# upstream sync material (kept locally only, not distributed with the repo)
 /patches/
 /src/vendor_manifest.yaml
 /docs/vendor-provenance.md

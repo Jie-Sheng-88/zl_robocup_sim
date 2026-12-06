@@ -1,23 +1,23 @@
 // robocup_sim GT / kick-perception relay.
 //
-// 输入（域 10）：
-//   /<robot>/imu/nav_all          基座位姿（仿真世界系 x/y/z + quat w,x,y,z）
-//   /sim/ball_pose                球心世界坐标
-//   /sim/goal_team_a|b            A/B 进攻球门世界坐标
+// Inputs (domain 10):
+//   /<robot>/imu/nav_all          base pose (sim world frame x/y/z + quat w,x,y,z)
+//   /sim/ball_pose                ball center world coordinates
+//   /sim/goal_team_a|b            world coordinates of the A/B attacking goals
 //
-// 输出（域 10）：
-//   /soccer/ground_truth_pose/<robot>   Pose2D（brain GT；A 队 180° 翻转）
-//   /soccer/ground_truth_ball/<robot>   Point（brain GT；A 队 180° 翻转）
-//   /<robot>/perception/ball                    robot_interfaces/Ball（基座系）
-//   /<robot>/perception/target_point            Point（球在基座系）
-//   /<robot>/perception/target_destination      Point（进攻球门在基座系）
-//   /<robot>/perception/target_goal_normal      Vector3（进攻方向在基座系）
+// Outputs (domain 10):
+//   /soccer/ground_truth_pose/<robot>   Pose2D (brain GT; team A flipped 180°)
+//   /soccer/ground_truth_ball/<robot>   Point (brain GT; team A flipped 180°)
+//   /<robot>/perception/ball                    robot_interfaces/Ball (base frame)
+//   /<robot>/perception/target_point            Point (ball in the base frame)
+//   /<robot>/perception/target_destination      Point (attacking goal in the base frame)
+//   /<robot>/perception/target_goal_normal      Vector3 (attack direction in the base frame)
 //
-// 设计约束：
-//   - 只依赖 nav_all + /sim/*，不依赖旧 bridge；
-//   - 任何输入超时/NaN 时跳过本周期输出，绝不发布 NaN；
-//   - GT 的 A 队翻转（x=-x,y=-y,theta=yaw+pi）与旧 brain_zl_bridge 一致；
-//   - 感知量用完整四元数 R(q)^T 转到基座系（与旧 kick_perception 同式）。
+// Design constraints:
+//   - depends only on nav_all + /sim/*, not on the old bridge;
+//   - on any input timeout/NaN, skip this cycle's output; never publish NaN;
+//   - the team A GT flip (x=-x, y=-y, theta=yaw+pi) is consistent with the old brain_zl_bridge;
+//   - perception quantities are rotated into the base frame with the full quaternion R(q)^T (same formula as the old kick_perception).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -80,7 +80,7 @@ void WorldToBase(const Rot3& rot, const std::array<double, 3>& p_world,
   *bz = r[2] * dx + r[5] * dy + r[8] * dz;
 }
 
-// A 队 = robot_01..03，B 队 = robot_04..06（与 sim 的固定队伍映射一致）。
+// Team A = robot_01..03, team B = robot_04..06 (consistent with the sim's fixed team mapping).
 bool IsTeamA(const std::string& name) {
   if (name.size() < 2) return true;
   const std::string suffix = name.substr(name.size() - 2);
@@ -146,7 +146,7 @@ class SimRelayNode : public rclcpp::Node {
           "/" + entry->name + "/perception/target_goal_normal", 10);
     }
 
-    // nav_all：200 Hz，best_effort（与 sim / zl 契约一致）。
+    // nav_all: 200 Hz, best_effort (consistent with the sim / zl contract).
     auto nav_qos = rclcpp::SensorDataQoS();
     for (size_t i = 0; i < robots_.size(); ++i) {
       const std::string topic = "/" + robots_[i]->name + "/imu/nav_all";
@@ -224,7 +224,7 @@ class SimRelayNode : public rclcpp::Node {
       const double qz = nav.quat.q3;
       const double yaw = YawFromQuat(qw, qx, qy, qz);
 
-      // ---- brain GT（A 队翻转 180°；与旧 bridge 一致）----
+      // ---- brain GT (team A flipped 180°; consistent with the old bridge) ----
       geometry_msgs::msg::Pose2D gt_pose;
       gt_pose.x = e->team_a ? -px : px;
       gt_pose.y = e->team_a ? -py : py;
@@ -243,7 +243,7 @@ class SimRelayNode : public rclcpp::Node {
       if (!goal_ok) continue;
       const auto& goal = e->team_a ? goal_a_ : goal_b_;
 
-      // ---- 感知量：完整姿态转到基座系 ----
+      // ---- Perception quantities: full attitude rotated into the base frame ----
       const Rot3 rot = RotationFromQuat(qw, qx, qy, qz);
       const std::array<double, 3> p_world{{px, py, pz}};
       double bx = 0.0, by = 0.0, bz = 0.0;
@@ -270,7 +270,7 @@ class SimRelayNode : public rclcpp::Node {
       target_dest.z = bz;
       e->target_dest_pub->publish(target_dest);
 
-      // 进攻方向（世界系）：A = -x，B = +x；转到基座系并归一化。
+      // Attack direction (world frame): A = -x, B = +x; rotated into the base frame and normalized.
       const double dir_x = e->team_a ? -1.0 : 1.0;
       double nx = 0.0, ny = 0.0, nz = 0.0;
       WorldToBase(rot, std::array<double, 3>{{0.0, 0.0, 0.0}}, dir_x, 0.0, 0.0,

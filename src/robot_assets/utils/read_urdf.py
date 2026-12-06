@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""URDF → CSV：导出关节/连杆参数（新 schema，见 description/URDF_SPEC.md）。
+"""URDF -> CSV: export joint/link parameters (new schema, see description/URDF_SPEC.md).
 
-规则：
-- 向量属性拆分为三个独立单元格（origin_xyz_x/y/z、origin_rpy_r/p/y、axis_x/y/z 等）
-- 关节表含 armature 列（URDF 无此属性，留空待手工填写）
-- 连杆表含 STL 文件及其位姿（多个 mesh 用 ; 分隔对应分量）
-- 数值统一 float 解析后规整化输出
+Rules:
+- vector attributes are split into three separate cells (origin_xyz_x/y/z, origin_rpy_r/p/y, axis_x/y/z, etc.)
+- the joint table has an armature column (URDF has no such attribute; left empty to be filled in by hand)
+- the link table has STL files and their poses (multiple meshes separate corresponding components with ;)
+- numbers are uniformly parsed as float and output normalized
 
-用法：
-    python3 read_urdf.py <urdf_file> [-o 输出目录]
-输出 <base>_joints.csv 与 <base>_links.csv。
+Usage:
+    python3 read_urdf.py <urdf_file> [-o output_dir]
+Outputs <base>_joints.csv and <base>_links.csv.
 """
 import argparse
 import os
@@ -19,7 +19,7 @@ import pandas as pd
 
 
 def split3(v, default="0 0 0"):
-    """'x y z' 字符串 → [x, y, z]（float 规整化，不足补 0）。"""
+    """'x y z' string -> [x, y, z] (float normalized, padded with 0 if short)."""
     parts = (v or default).split()
     out = [str(float(p)) for p in parts[:3]]
     while len(out) < 3:
@@ -28,12 +28,12 @@ def split3(v, default="0 0 0"):
 
 
 def join_component(rows, idx):
-    """多个 mesh 的同一分量用 ; 分隔聚合（如 stl_xyz_x: '0;0'）。"""
+    """Aggregate the same component of multiple meshes separated by ; (e.g. stl_xyz_x: '0;0')."""
     return ";".join(split3(r)[idx] for r in rows)
 
 
 def parse_link(link_element):
-    """解析连杆：惯性参数 + STL 文件与位姿。"""
+    """Parse a link: inertial parameters + STL files and poses."""
     link_name = link_element.get("name", "")
 
     mass = 0.0
@@ -56,7 +56,7 @@ def parse_link(link_element):
             for k in inertia:
                 inertia[k] = float(inertia_elem.get(k, 0.0))
 
-    # STL：link 的全部 <visual><geometry><mesh>（无 mesh 的 visual 跳过）
+    # STL: all <visual><geometry><mesh> of the link (visuals without a mesh are skipped)
     stl_files, stl_xyz, stl_rpy, stl_scales = [], [], [], []
     for visual in link_element.findall("visual"):
         geometry = visual.find("geometry")
@@ -91,7 +91,7 @@ def parse_link(link_element):
 
 
 def parse_joint(joint_element):
-    """解析关节：父/子、原点、轴、限位、阻尼（armature 留空）。"""
+    """Parse a joint: parent/child, origin, axis, limits, damping (armature left empty)."""
     joint_name = joint_element.get("name", "")
     joint_type = joint_element.get("type", "revolute")
 
@@ -136,7 +136,7 @@ def parse_joint(joint_element):
         "velocity_limit": velocity,
         "lower_limit": lower,
         "upper_limit": upper,
-        "armature": "",       # URDF 无此属性，留空待手工填写
+        "armature": "",       # URDF has no such attribute; left empty to be filled in by hand
         "damping": damping,
         "friction": friction,
     }

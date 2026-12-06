@@ -1,10 +1,10 @@
-# Encos 低频维护命令：按厂家参数编号读取电机参数。
-# param_code 保持 Encos 协议定义，不在 robot_interfaces 中重新枚举。
+# Encos low-frequency maintenance command: read a motor parameter by vendor parameter code.
+# param_code follows the Encos protocol definition and is not re-enumerated in robot_interfaces.
 string joint_name
 uint8 param_code
 float32 timeout_sec
 ---
-# 单值参数写入 value；范围参数写入 value_min/value_max。
+# Single-value parameters are written to value; range parameters to value_min/value_max.
 bool success
 string message
 uint16 motor_id

@@ -7,14 +7,14 @@
 
 namespace sim_common {
 
-// 从 ROS 参数读取两组"运行期选项"，供 SimNodeBase（单机）与 SimZ01StdRobocup（多机）
-// 共用：参数名与默认值只在这里定义一处，避免两个节点各写一套 YAML 键名而漂移。
+// Reads two groups of "runtime options" from ROS parameters, shared by SimNodeBase (single robot) and SimZ01StdRobocup (multi-robot):
+// parameter names and defaults are defined only once here, so the two nodes don't each write their own set of YAML keys and drift apart.
 //
-// 参数按影响面分组（YAML 里就是嵌套段）：
-//   viewer.*   —— 只影响窗口与界面显示；不影响物理推进，也不影响任何话题；
-//   dynamics.* —— 只影响物理线程的推进节奏与运行状态；不改变模型本身；
-//   errors.*   —— 只影响传感器读数与执行时序；不改变模型本身的物理参数。
-// 未在 YAML 里出现的项保持结构体默认值（= 改造前 Simulate 的行为）。
+// Parameters are grouped by scope of effect (nested sections in the YAML):
+//   viewer.*   —— only affects the window and UI display; does not affect physics stepping or any topic;
+//   dynamics.* —— only affects the physics thread's stepping pace and run state; does not change the model itself;
+//   errors.*   —— only affects sensor readings and actuation timing; does not change the model's physical parameters.
+// Items not present in the YAML keep the struct defaults (= the behavior of Simulate before the change).
 SimViewerOptions DeclareViewerOptions(rclcpp::Node* node);
 SimDynamicsOptions DeclareDynamicsOptions(rclcpp::Node* node);
 SimErrorOptions DeclareErrorOptions(rclcpp::Node* node);

@@ -14,7 +14,7 @@ SimRosExecutor::~SimRosExecutor() { Stop(); }
 
 void SimRosExecutor::AddNode(const rclcpp::Node::SharedPtr& node) {
   if (running_) {
-    return;  // Start 之后不再接收新节点
+    return;  // no new nodes accepted after Start
   }
   nodes_.push_back(node);
 }
@@ -41,11 +41,11 @@ void SimRosExecutor::SpinLoop() {
     executor_.add_node(node);
   }
   while (running_ && rclcpp::ok()) {
-    // spin_some 处理所有就绪回调后返回；没有工作时最多等待 500µs。
+    // spin_some returns after handling all ready callbacks; waits at most 500µs when there is no work.
     executor_.spin_some(std::chrono::microseconds(500));
   }
-  // ROS 2 收到 SIGINT/SIGTERM 后同步通知 MuJoCo GUI/物理循环退出，
-  // 否则 RenderLoop 会继续阻塞，launch 最终只能 SIGKILL 仿真进程。
+  // After ROS 2 receives SIGINT/SIGTERM, notify the MuJoCo GUI/physics loop to exit synchronously,
+  // otherwise RenderLoop keeps blocking and launch can only SIGKILL the sim process in the end.
   if (on_shutdown_) {
     on_shutdown_();
   }

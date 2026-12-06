@@ -1,17 +1,17 @@
-# 要加载的模型名称，供后续切换和状态展示使用。
+# Name of the model to load, used for later switching and status display.
 string model_name
-# 模型文件路径，可为绝对路径或由 rl_manager 解释的相对路径。
+# Model file path; absolute, or relative as interpreted by rl_manager.
 string model_path
-# 模型类型，例如 onnx、torchscript。根据类型自动选择后端（onnx → OnnxPolicyBackend）。
+# Model type, e.g. onnx, torchscript. The backend is selected automatically by type (onnx -> OnnxPolicyBackend).
 string model_type
-# 单模型配置文件路径（如 config/heart.yaml），从中读取观测/动作维度和关节增益。
-# 为空时使用保守默认值，但切换前需补充完整 joint_profiles。
+# Per-model config file path (e.g. config/heart.yaml), from which observation/action dimensions and joint gains are read.
+# When empty, conservative defaults are used, but joint_profiles must be completed before switching.
 string config_path
-# 策略适配器文件路径，如 policy/adapters/heart.py。
-# 支持绝对路径和相对于 robot_rl_manager 包或当前工作目录的相对路径。
+# Policy adapter file path, e.g. policy/adapters/heart.py.
+# Supports absolute paths and paths relative to the robot_rl_manager package or the current working directory.
 string adapter_path
 ---
-# 是否加载成功。
+# Whether loading succeeded.
 bool success
-# 成功或失败的说明。
+# Description of success or failure.
 string message

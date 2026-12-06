@@ -19,14 +19,14 @@
   
   <buildtool_depend>ament_cmake</buildtool_depend>
   
-  <!-- 仅构建依赖 -->
+  <!-- Build-only dependencies -->
   <build_depend>python3</build_depend>
   
-  <!-- 仅测试依赖 -->
+  <!-- Test-only dependencies -->
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 
-  <!-- 导出部分 -->
+  <!-- Export section -->
   <export>
     <build_type>ament_cmake</build_type>
   </export>

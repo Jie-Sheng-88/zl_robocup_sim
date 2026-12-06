@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""robocup_sim CLI：按角色启动/停止六机比赛仿真。
+"""robocup_sim CLI: start/stop the six-robot match simulation by role.
 
-默认单机全部角色：
+Default, all roles on one machine:
     ./robocup_sim up --role all --profile local
 
-分设备：
-    ./robocup_sim up --role sim        # 仿真机：MuJoCo + GT/感知 + domain_bridge + 比赛管理
-    ./robocup_sim up --role control    # 运控机：roster 中 control_host==本机 的机器人
-    ./robocup_sim up --role brain      # 策略机：roster 中 brain_host==本机 的机器人
+Split across devices:
+    ./robocup_sim up --role sim        # sim machine: MuJoCo + GT/perception + domain_bridge + match management
+    ./robocup_sim up --role control    # control machine: robots in the roster with control_host == this machine
+    ./robocup_sim up --role brain      # strategy machine: robots in the roster with brain_host == this machine
 
-所有运行产物落在 runtime/<run_id>/（gitignore）。
+All runtime artifacts go to runtime/<run_id>/ (gitignored).
 """
 from __future__ import annotations
 
@@ -38,14 +38,14 @@ DEFAULT_BRAIN_WS = "~/robocup_demo"
 
 
 def default_config(name: str, fallback: Path) -> str:
-    """优先使用本机私有覆盖 <name>.local.yaml（gitignore），避免把本机配置提交进仓库。"""
+    """Prefer the machine-local private override <name>.local.yaml (gitignored), to avoid committing local config into the repo."""
     local = ROOT / f"{name}.local.yaml"
     return str(local if local.is_file() else fallback)
 
 
 # --------------------------------------------------------------------- utils
 def external_path(env_key: str, cfg_value: str | None, default: str) -> Path:
-    """外部工作区路径：环境变量 > inventory > 默认值；支持 ~ 与 $VAR。"""
+    """External workspace path: environment variable > inventory > default; supports ~ and $VAR."""
     raw = os.environ.get(env_key) or cfg_value or default
     return Path(os.path.expandvars(str(raw))).expanduser()
 
@@ -106,7 +106,7 @@ def choose_host(inv: dict, explicit: str | None) -> str:
     for name, cfg in hosts.items():
         if str(cfg.get("address", "")) in ips:
             return name
-    # 单机开发默认：第一个主机
+    # Single-machine development default: the first host
     first = next(iter(hosts))
     info(f"未按 IP 匹配到 host，回退到 inventory 的第一个 host: {first}")
     return first
@@ -137,7 +137,7 @@ def active_team_ids(roster: dict, robots: list[dict]) -> dict[str, int]:
     has_a = any(str(r.get("team", "A")).upper() == "A" for r in robots)
     has_b = any(str(r.get("team", "A")).upper() == "B" for r in robots)
     if has_a and has_b:
-        # A+B 同场：避开 brain 队友单播端口族重叠（与旧 lib_players 口径一致）。
+        # A+B on the same field: avoid overlapping brain teammate unicast port families (same convention as the old lib_players).
         b_id = int(match.get("mixed_b_team_id", match.get("team_b_id_when_mixed", 39)))
     return {"A": a_id, "B": b_id}
 
@@ -223,7 +223,7 @@ def render_dds(path: Path, host: str, inv: dict, profile: str) -> None:
 
 
 def render_bridge(path: Path, robots: list[dict], inv: dict) -> None:
-    """生成 domain_bridge 白名单（域 10 ↔ 域 100）。"""
+    """Generate the domain_bridge whitelist (domain 10 <-> domain 100)."""
     domains = inv.get("domains") or {}
     dom10 = int(domains.get("internal", 10))
     dom100 = int(domains.get("external", 100))
@@ -243,12 +243,12 @@ def render_bridge(path: Path, robots: list[dict], inv: dict) -> None:
     lines = [f"name: robocup_sim_bridge\n\ntopics:\n"]
     for r in robots:
         n = r["name"]
-        # 100 -> 10（brain 下发）
+        # 100 -> 10 (sent down by brain)
         lines.append(entry(f"/{n}/cmd_vel", "geometry_msgs/msg/Twist", dom100, dom10, "best_effort", 5))
         lines.append(entry(f"/{n}/input/intent", "robot_interfaces/msg/RobotIntent", dom100, dom10, "reliable", 10))
         lines.append(entry(f"/{n}/external/head_control", "robot_interfaces/msg/HeadControl", dom100, dom10, "reliable", 10))
         lines.append(entry(f"/soccer/brain_strategy/{n}", "std_msgs/msg/String", dom100, dom10, "reliable", 10))
-        # 10 -> 100（zl 上行 + GT）
+        # 10 -> 100 (zl uplink + GT)
         lines.append(entry(f"/{n}/state", "robot_interfaces/msg/RobotState", dom10, dom100, "best_effort", 5))
         lines.append(entry(f"/{n}/driver/joint_states", "robot_interfaces/msg/JointStates", dom10, dom100, "best_effort", 5))
         lines.append(entry(f"/{n}/driver/status", "robot_interfaces/msg/DriverStatus", dom10, dom100, "best_effort", 5))
@@ -259,7 +259,7 @@ def render_bridge(path: Path, robots: list[dict], inv: dict) -> None:
         lines.append(entry(f"/{n}/recovery_state", "std_msgs/msg/UInt8MultiArray", dom10, dom100, "best_effort", 5))
         lines.append(entry(f"/soccer/ground_truth_pose/{n}", "geometry_msgs/msg/Pose2D", dom10, dom100, "reliable", 10))
         lines.append(entry(f"/soccer/ground_truth_ball/{n}", "geometry_msgs/msg/Point", dom10, dom100, "reliable", 10))
-    # GC 可选回读（域 100 -> 10），供 match manager 面板/判罚门控。
+    # Optional GC read-back (domain 100 -> 10), for the match manager panel / penalty gating.
     lines.append(entry("/soccer/game_controller", "game_controller_interface/msg/GameControlData", dom100, dom10, "reliable", 10))
     path.write_text("".join(lines))
 
@@ -303,8 +303,8 @@ def shell_env(xml: Path, domain: int, run_dir: Path) -> dict:
 
 def spawn(pids: dict, name: str, cmd: list[str], log: Path, env: dict) -> int:
     old = pids.get(name)
-    # 用进程组判活（不是只看 leader pid）：leader 退出但子进程还在时也要跳过，
-    # 避免重复拉起。
+    # Check liveness by process group (not just the leader pid): skip even when the leader has exited but child processes remain,
+    # to avoid launching duplicates.
     if old and old.get("pid") and group_alive(old):
         info(f"skip {name}: already running pid={old['pid']}")
         return int(old["pid"])
@@ -314,8 +314,8 @@ def spawn(pids: dict, name: str, cmd: list[str], log: Path, env: dict) -> int:
     proc = subprocess.Popen(
         cmd, stdout=f, stderr=subprocess.STDOUT, env=env,
         start_new_session=True, close_fds=True)
-    # pgid 用于 down：leader 退出后只要组里还有子进程也能整组清掉。
-    # start_new_session=True 保证 pgid == pid。
+    # pgid is used by down: as long as the group still has child processes after the leader exits, the whole group can be cleaned up.
+    # start_new_session=True guarantees pgid == pid.
     pids[name] = {"pid": proc.pid, "pgid": proc.pid, "cmd": cmd, "log": str(log)}
     return proc.pid
 
@@ -340,11 +340,11 @@ def save_state(run_dir: Path, pids: dict, host: str, robots: list[dict],
 
 
 def group_alive(rec: dict) -> bool:
-    """进程组是否仍存活。
+    """Whether the process group is still alive.
 
-    用 spawn 时保存的 pgid（start_new_session=True，pgid == pid）。旧版本 state
-    没有 pgid，同样可以把记录的 pid 当 pgid——leader 退出后子进程仍留在组里，
-    只看 pid 会漏掉这些残留进程。
+    Uses the pgid saved at spawn time (start_new_session=True, pgid == pid). Older state versions
+    have no pgid; the recorded pid can be used as the pgid just the same -- after the leader exits, child processes stay in the group,
+    and looking only at the pid would miss these leftover processes.
     """
     pgid = rec.get("pgid") or rec.get("pid")
     if not pgid:
@@ -361,7 +361,7 @@ def live_count(state: dict) -> int:
 
 
 def iter_runs():
-    """遍历 runtime/<run_id>/state.json，按 run_id 从新到旧。"""
+    """Iterate over runtime/<run_id>/state.json, by run_id from newest to oldest."""
     if not RUNTIME.is_dir():
         return
     for state_file in sorted(RUNTIME.glob("*/state.json"), reverse=True):
@@ -378,10 +378,10 @@ def live_runs() -> list[tuple[Path, dict]]:
 
 
 def load_active() -> tuple[Path, dict]:
-    """返回当前活跃 run。
+    """Return the currently active run.
 
-    优先 active.json；它指向的 run 已无存活进程时退回扫描 runtime/：
-    有唯一存活 run 就用它，多个则要求显式 down / --run-id。
+    Prefer active.json; if the run it points to has no live processes, fall back to scanning runtime/:
+    use the single live run if there is exactly one; if there are several, require an explicit down / --run-id.
     """
     active = RUNTIME / "active.json"
     if active.is_file():
@@ -431,7 +431,7 @@ def role_sim(args, run_dir, pids, xml, host, robots, inv) -> None:
 def role_control(args, run_dir, pids, xml, host, robots, inv) -> None:
     host_cfg = (inv.get("hosts") or {}).get(host, {})
     if args.role == "all":
-        assigned = list(robots)   # 单机联调：忽略 control_host 分配
+        assigned = list(robots)   # single-machine integration: ignore control_host assignment
     else:
         assigned = [r for r in robots if r.get("control_host", host) == host]
     if not assigned:
@@ -442,12 +442,12 @@ def role_control(args, run_dir, pids, xml, host, robots, inv) -> None:
     if not zl_setup.is_file():
         die(f"zl_robot 未构建: {zl_setup}")
     env = shell_env(xml, int((inv.get("domains") or {}).get("internal", 10)), run_dir)
-    # 六机同机时限制每台 RL/控制进程的数学库线程，避免 8 核被 6 套推理打满。
+    # With six robots on one machine, limit the math-library threads of each RL/control process so 6 inference stacks don't saturate 8 cores.
     for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
                 "NUMEXPR_NUM_THREADS"):
         env[key] = "1"
     names = " ".join(r["name"] for r in assigned)
-    # 默认 RL 模型与 nav_mode 由 zl_robot 的 launch 自行决定；本仓库只传名单与配置根目录。
+    # The default RL model and nav_mode are decided by zl_robot's launch; this repo only passes the roster and the config root directory.
     cmd = (f"ros2 launch robot_bringup zl_robot_multi.launch.py "
            f"robots:={shlex.quote(names)} "
            f"config_root:={shlex.quote(str(zl_root / 'config'))}")
@@ -458,7 +458,7 @@ def role_control(args, run_dir, pids, xml, host, robots, inv) -> None:
 def role_brain(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
     host_cfg = (inv.get("hosts") or {}).get(host, {})
     if args.role == "all":
-        assigned = list(robots)   # 单机联调：忽略 brain_host 分配
+        assigned = list(robots)   # single-machine integration: ignore brain_host assignment
     else:
         assigned = [r for r in robots if r.get("brain_host", host) == host]
     if not assigned:
@@ -476,17 +476,17 @@ def role_brain(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
     profile = run_dir / "brain/sim_profile.yaml"
     render_brain_profile(profile, str(match_ip))
     env = shell_env(xml, int((inv.get("domains") or {}).get("external", 100)), run_dir)
-    # brain 每进程默认 ~20 线程；六机同机时限制到单线程数学库。
+    # brain defaults to ~20 threads per process; with six robots on one machine, limit math libraries to a single thread.
     for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
                 "NUMEXPR_NUM_THREADS"):
         env[key] = "1"
     team_ids = active_team_ids(roster, robots)
     for r in assigned:
         team_id = robot_team_id(team_ids, r)
-        # 显式固定多机仿真的里程计入口为 legacy：AutoOdom 旁路仅支持单机，
-        # 且其全局 /autoodom/selected 不在本仓 bridge 白名单内；仿真使用 zl 原生
-        # 每机 /{name}/odometry/odom（legacy_world_position 约定）。
-        # 不依赖 brain launch.py 的默认值，避免上游改动让仿真 brain 启动即失败。
+        # Explicitly pin the odometry source for multi-robot simulation to legacy: the AutoOdom bypass only supports a single robot,
+        # and its global /autoodom/selected is not in this repo's bridge whitelist; the simulation uses zl's native
+        # per-robot /{name}/odometry/odom (legacy_world_position convention).
+        # Does not rely on brain launch.py's default, so an upstream change cannot make the sim brain fail at startup.
         cmd = (f"ros2 launch brain launch.py sim:=true "
                f"robot_name:={r['name']} team_id:={team_id} "
                f"player_id:={int(r.get('player_id', 1))} role:={r.get('role', 'striker')} "
@@ -500,7 +500,7 @@ def role_boundary(args, run_dir, pids, xml, host, robots, inv) -> None:
     new_setup = str(ROOT / "install/setup.bash")
     bridge_yaml = run_dir / "bridge/domain_bridge.yaml"
     render_bridge(bridge_yaml, robots, inv)
-    # domain_bridge 同时需要两个域；环境用同一份 cluster XML。
+    # domain_bridge needs both domains at once; the environment uses the same cluster XML.
     env = shell_env(xml, int((inv.get("domains") or {}).get("internal", 10)), run_dir)
     cmd = f"ros2 run domain_bridge domain_bridge {shlex.quote(str(bridge_yaml))}"
     spawn(pids, "boundary", source_command([ROS_SETUP, new_setup], cmd),
@@ -510,12 +510,12 @@ def role_boundary(args, run_dir, pids, xml, host, robots, inv) -> None:
 def role_match(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
     host_cfg = (inv.get("hosts") or {}).get(host, {})
     new_setup = str(ROOT / "install/setup.bash")
-    # GC 在域 100（与 brain 同域）。
+    # GC is in domain 100 (same domain as brain).
     env = shell_env(xml, int((inv.get("domains") or {}).get("external", 100)), run_dir)
     cmd = "ros2 launch game_controller launch.py"
     spawn(pids, "game_controller", source_command([ROS_SETUP, new_setup], cmd),
           run_dir / "logs/game_controller.log", env)
-    # match manager（域 10）与 referee_ui（无 ROS）在移植完成后启用。
+    # match manager (domain 10) and referee_ui (no ROS) are enabled once porting is complete.
     team_ids = active_team_ids(roster, robots)
     teams = {str(r.get("team", "A")).upper() for r in robots}
     our = "A" if "A" in teams else "B"
@@ -548,10 +548,10 @@ def cmd_up(args) -> int:
     robots = selected_robots(roster, args.robots)
     robot_names = [r["name"] for r in robots]
 
-    # 单实例约束：本机同一时刻只允许一个存活 run。
-    # - 已有 1 个存活 run：默认复用它（重复 up 变成幂等，已运行的角色由 spawn
-    #   跳过）；--run-id 只能指向这个 run，否则拒绝，避免出现第二个仿真进程。
-    # - 已有多个（旧版本遗留）：要求先 down，不自动选择。
+    # Single-instance constraint: only one live run is allowed on this machine at any time.
+    # - 1 live run already exists: reuse it by default (repeated up becomes idempotent; roles already running are
+    #   skipped by spawn); --run-id may only point to this run, otherwise it is rejected, to avoid a second simulation process.
+    # - Several exist (left over from older versions): require a down first; no automatic choice.
     live = live_runs()
     if len(live) > 1:
         ids = ", ".join(f"{d.name}(alive={live_count(s)})" for d, s in live)
@@ -585,7 +585,7 @@ def cmd_up(args) -> int:
     info(f"host={host} profile={args.profile} robots={robot_names}")
     info(f"dds={xml}")
 
-    # 已有 state 时只补缺失/已退出的角色；存活的由 spawn 跳过。
+    # When state already exists, only fill in missing/exited roles; live ones are skipped by spawn.
     pids: dict = {}
     existing = run_dir / "state.json"
     if existing.is_file():
@@ -640,8 +640,8 @@ def cmd_standup(args) -> int:
 
 
 def cmd_down(args) -> int:
-    # 默认停止所有存活 run（包括旧版本遗留的重复 run：旧 active.json 只指向
-    # 最后一个，之前的进程会泄漏）。--run-id 只停指定 run。
+    # By default stop all live runs (including duplicate runs left over from older versions: the old active.json only pointed to
+    # the last one, so earlier processes would leak). --run-id stops only the specified run.
     if args.run_id:
         run_dir = RUNTIME / args.run_id
         state_file = run_dir / "state.json"
@@ -673,8 +673,8 @@ def cmd_down(args) -> int:
 
     time.sleep(3)
 
-    # 只对确实收到过 SIGINT 的组补 SIGKILL：已退出的记录不再按旧 pgid 发信号，
-    # 避免 PID 复用误伤无关进程。
+    # Only send SIGKILL to groups that actually received SIGINT: exited records are no longer signaled by their old pgid,
+    # to avoid hitting unrelated processes through PID reuse.
     for pgid in sent:
         try:
             os.killpg(pgid, signal.SIGKILL)
@@ -736,8 +736,8 @@ def cmd_doctor(args) -> int:
         if "control" in (cfg.get("roles") or []):
             zl_root = external_path("ZL_ROOT", cfg.get("zl_root"), DEFAULT_ZL_ROOT)
             check((zl_root / "install/setup.bash").is_file(), f"{host} zl_robot install")
-            # robocup_sim 用多机控制栈；这是 zl_robot 侧新增的 launch 文件，
-            # 干净 checkout 不一定有，必须在每台 control 机上存在。
+            # robocup_sim uses the multi-robot control stack; this is a launch file newly added on the zl_robot side,
+            # a clean checkout may not have it; it must exist on every control machine.
             check((zl_root / "install/robot_bringup/share/robot_bringup/launch/"
                    "zl_robot_multi.launch.py").is_file(),
                   f"{host} zl_robot_multi.launch.py")

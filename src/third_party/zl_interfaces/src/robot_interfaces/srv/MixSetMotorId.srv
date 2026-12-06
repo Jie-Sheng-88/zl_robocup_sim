@@ -1,4 +1,4 @@
-# Mix CANFD 配置命令：按关节名修改电机 ID。
+# Mix CANFD configuration command: change the motor ID by joint name.
 string joint_name
 uint16 new_motor_id
 float32 timeout_sec

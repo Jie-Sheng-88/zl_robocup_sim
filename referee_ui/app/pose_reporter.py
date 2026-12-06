@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""NX 侧位姿上报器：Brain 场地系位姿 -> UDP JSON（默认 10 Hz）-> 裁判机。
+"""NX-side pose reporter: Brain field-frame pose -> UDP JSON (10 Hz by default) -> referee machine.
 
-话题（实机 real_robot:=true 时 brain 的 robot_name 为空，故默认无后缀）:
-    /soccer/robot_pose         geometry_msgs/Pose2D       必需
-    /soccer/field_dimensions   std_msgs/Float64MultiArray 可选（transient_local）
-    /soccer/ball_position      geometry_msgs/Point        可选（--no-ball 关闭）
+Topics (on the real robot with real_robot:=true brain's robot_name is empty, so there is no suffix by default):
+    /soccer/robot_pose         geometry_msgs/Pose2D       required
+    /soccer/field_dimensions   std_msgs/Float64MultiArray optional (transient_local)
+    /soccer/ball_position      geometry_msgs/Point        optional (disable with --no-ball)
 
-报文（UTF-8 文本，魔数 + 空格 + JSON，单包 < 512 B）:
+Message (UTF-8 text, magic number + space + JSON, single packet < 512 B):
     RPSE1 {"v":1,"team":29,"player":1,"robot":"","seq":321,
            "x":1.234,"y":-0.567,"theta":0.891,
            "age_ms":70,"stamp":1761.23,
            "field":[14.0,8.5,2.1,2.6,1.5,3.0,5.8,1.0,4.0],
            "ball":{"x":2.1,"y":0.3,"age_ms":120}}
 
-    age_ms = 本机最近一次 robot_pose 距今毫秒：即使定位断流也继续发包，
-             裁判机据此区分"网络断"与"定位断"（接收年龄 vs 位姿年龄）。
+    age_ms = milliseconds since this machine's most recent robot_pose: packets keep being sent even if localization drops out,
+             so the referee machine can tell "network dropout" from "localization dropout" (receive age vs pose age).
 
-用法（NX，域 100，DDS 环境必须与 brain 完全一致）:
-    python3 referee_ui/app/pose_reporter.py --target 10.0.0.10 --player-id 1   # 裁判机 IP
+Usage (on the NX, domain 100; the DDS environment must match brain exactly):
+    python3 referee_ui/app/pose_reporter.py --target 10.0.0.10 --player-id 1   # referee machine IP
     referee_ui/scripts/start_pose_reporter.sh run --target 10.0.0.10 --player-id 1
 
-只读观测，不发布任何 ROS 话题，不影响 brain / 桥接 / zl 栈。
+Read-only observation; publishes no ROS topics and does not affect brain / bridge / zl stack.
 """
 from __future__ import annotations
 
@@ -42,8 +42,8 @@ from std_msgs.msg import Float64MultiArray
 
 MAGIC = b"RPSE1"
 BROADCAST_TARGETS = ("broadcast", "255.255.255.255")
-# brain 失球后会停止发布 /soccer/ball_position；超过该时长就不再
-# 随包转发球位，避免裁判机把最后收到的旧位置当成“当前球”（幽灵球）。
+# brain stops publishing /soccer/ball_position after losing the ball; beyond this duration the ball position
+# is no longer forwarded in packets, so the referee machine does not treat the last old position as the "current ball" (ghost ball).
 BALL_POSITION_STALE_MS = 500.0
 
 
@@ -54,7 +54,7 @@ def _reliable(depth: int) -> QoSProfile:
 
 
 def _latched(depth: int = 1) -> QoSProfile:
-    """匹配 brain 的 QoS(1).transient_local()，启动晚也能收到已发布的场地参数。"""
+    """Matches brain's QoS(1).transient_local(), so already-published field parameters are received even when starting late."""
     return QoSProfile(depth=depth, reliability=ReliabilityPolicy.RELIABLE,
                       history=HistoryPolicy.KEEP_LAST,
                       durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -70,7 +70,7 @@ class PoseReporter(Node):
         ball_topic = "/soccer/ball_position" + suffix
 
         self._pose = None          # (x, y, theta, ros_stamp, monotonic)
-        self._field = None         # 9 元列表
+        self._field = None         # 9-element list
         self._ball = None          # (x, y, monotonic)
         self._seq = 0
         self._sent = 0
@@ -119,7 +119,7 @@ class PoseReporter(Node):
               flush=True)
         print("=" * 64, flush=True)
 
-    # ---- 订阅回调 --------------------------------------------------------
+    # ---- Subscription callbacks --------------------------------------------------------
     def _on_pose(self, msg: Pose2D) -> None:
         if not all(math.isfinite(v) for v in (msg.x, msg.y, msg.theta)):
             return
@@ -140,12 +140,12 @@ class PoseReporter(Node):
         if math.isfinite(msg.x) and math.isfinite(msg.y):
             self._ball = (float(msg.x), float(msg.y), time.monotonic())
 
-    # ---- 周期上报 --------------------------------------------------------
+    # ---- Periodic reporting --------------------------------------------------------
     def _tick(self) -> None:
         now = time.monotonic()
         pose = self._pose
         if pose is None:
-            # 没有定位输出就不发：裁判机侧表现为"无此机器人"，而非假位置。
+            # Don't send without localization output: the referee machine shows "no such robot" rather than a fake position.
             if now - self._last_no_pose_warn >= 5.0:
                 self._last_no_pose_warn = now
                 print("[等待] 尚未收到 /soccer/robot_pose；"
@@ -244,7 +244,7 @@ def main(argv=None) -> int:
         node.destroy_node()
         try:
             rclpy.shutdown()
-        except Exception:  # 已 shutdown（SIGINT 路径）
+        except Exception:  # already shut down (SIGINT path)
             pass
     return 0
 

@@ -1,46 +1,46 @@
 #!/usr/bin/env python3
-"""场外裁判组件（边裁 + 摆球 + 比赛状态面板），配合 joint_test 无围栏仿真。
+"""Off-field referee component (line judge + ball placement + match status panel), for the fence-less joint_test simulation.
 
-职责（域 10，与 sim / zl 栈同域直连）：
-  1) 边裁：盯 /sim/ball_pose（球真值，MuJoCo 世界系），球越线即按足球规则处置：
-       边线 |y|>4.5            -> 界外球（GC 二级 9），触球方出界则球权归对方；
-       底线 |x|>7.0 非进门区   -> 防守方碰出=角球（7），进攻方踢出=球门球（8）；
-       底线 |x|>7.0 且 |y|<1.30 且 z<1.3 -> 进球（与 sim CheckBallGoalReset 同一判定）；
-     无触球记录时按"防守方碰出"处理（球权归对方/进攻方）。
-  2) 摆球：把球摆回场内（/sim/set_ball_pose 幂等重发 + 清零球速 /sim/set_ball_twist），
-      摆点内缩 0.60m：边线 (clamp(x),±3.90)、角球 (±6.40,±3.90)、球门球 (±5.80,clamp(y,±2))、
-      进球回场心 (0,0)；球飞出仿真范围（|x|>10/|y|>7/z<-0.5）兜底收回场心。
-      （2026-10-09 由 0.15m 加大到 0.40m；再按联调反馈 0.40→0.60m：机器人在球附近
-      走动蹭碰仍会把贴线球带出界——日志实证同一点位 14s 内连续再判；0.60m 留出更大容错，
-      仍 > brain 判罚到位容差 0.2m）
-  3) 联动 referee_ui（HTTP，默认 127.0.0.1:8090）：判定后异步 POST
+Responsibilities (domain 10, connected directly in the same domain as the sim / zl stack):
+  1) Line judge: watches /sim/ball_pose (ball ground truth, MuJoCo world frame); when the ball crosses a line it is handled by soccer rules:
+       sideline |y|>4.5              -> throw-in (GC secondary 9); if the touching side put it out, possession goes to the opponent;
+       goal line |x|>7.0 outside goal -> defender put it out = corner kick (7), attacker kicked it out = goal kick (8);
+       goal line |x|>7.0 and |y|<1.30 and z<1.3 -> goal (same criterion as sim CheckBallGoalReset);
+     with no touch record it is treated as "defender put it out" (possession to the opponent/attacker).
+  2) Ball placement: puts the ball back on the field (/sim/set_ball_pose idempotent resend + zero ball velocity via /sim/set_ball_twist),
+      placement points inset by 0.60m: sideline (clamp(x),±3.90), corner kick (±6.40,±3.90), goal kick (±5.80,clamp(y,±2)),
+      goal -> back to center (0,0); if the ball flies out of the sim range (|x|>10/|y|>7/z<-0.5) it is recovered to the center as a fallback.
+      (2026-10-09 increased from 0.15m to 0.40m; then 0.40->0.60m after integration feedback: robots walking near the ball
+      still brushed balls on the line out of bounds -- logs showed repeated calls at the same spot within 14s; 0.60m leaves more margin,
+      still > brain's penalty positioning tolerance of 0.2m)
+  3) Linkage with referee_ui (HTTP, default 127.0.0.1:8090): after a decision, POST asynchronously
       {"cmd":"freekick","secondary":7|8|9,"team":"our"|"opp","wait_kicker":true} /
-      {"cmd":"goal","side":...}，上报前检查快照 enabled && state==PLAYING，跳过/失败
-      都记入事件流（面板可见）。判罚时序以 wait_kicker=true 启动：referee_ui 的
-      GET_READY 不按固定计时推进，而是挂起等待“发球方就位”信号——摆球完成后本组件
-      监视发球方任一机器人距球 <1.2m，即 POST {"cmd":"kicker_ready"} 放行进入 SET
-      （referee_ui 另有 30s 兜底超时，防机器人故障永久挂起）——修正
-      “没到位就 SET→PLAYING，恢复比赛后仓促触球把球再弄出界”的循环。
-      our/opp 以 referee_ui 启动参数为准（start_all.sh 用 --team-id 29 --opponent-team-id 39，
-      即 our=A=robot_01~03，攻 x=-7.02 门；如不一致用 --our-side 对齐）。
-  4) 面板（默认 0.0.0.0:8092，轮询式单页，无外部依赖）：
-      GET  /            俯视球场 SVG + 逐机状态/策略链卡片 + 事件流 + 控制按钮
-      GET  /api/snapshot 全部数据（JSON）
+      {"cmd":"goal","side":...}; before reporting, check the snapshot enabled && state==PLAYING; skips/failures
+      are all recorded in the event stream (visible on the panel). Penalty timing starts with wait_kicker=true: referee_ui's
+      GET_READY does not advance on a fixed timer but waits for a "kicking side in position" signal -- after placement this component
+      watches whether any robot of the kicking side is <1.2m from the ball, then POSTs {"cmd":"kicker_ready"} to release into SET
+      (referee_ui also has a 30s fallback timeout so a faulty robot cannot hang it forever) -- this fixes
+      the loop of "SET->PLAYING before being in position, then a hasty touch after resuming puts the ball out again".
+      our/opp follow referee_ui's startup arguments (start_all.sh uses --team-id 29 --opponent-team-id 39,
+      i.e. our=A=robot_01~03, attacking the x=-7.02 goal; if they differ, align with --our-side).
+  4) Panel (default 0.0.0.0:8092, polling single page, no external dependencies):
+      GET  /            top-down field SVG + per-robot status/strategy-chain cards + event stream + control buttons
+      GET  /api/snapshot all data (JSON)
       POST /api/command  {"cmd":"set_auto","on":bool} / {"cmd":"place_ball","x":..,"y":..} /
                          {"cmd":"place_center"} / {"cmd":"judge","secondary":7|8|9,"team":"our"|"opp"} /
                          {"cmd":"goal","side":"our"|"opp"}
 
-触球启发式：导航位姿没有触球传感器，用 0.8s 回溯窗口内"机身与球心距离 <0.70m"近似，
-  取窗口内最晚满足者；混战场景可能误判，面板可手动判罚覆盖。
+Touch heuristic: navigation poses have no touch sensor, so "robot body to ball center distance <0.70m" within a 0.8s look-back window is used as an approximation,
+  taking the latest one in the window that satisfies it; may misjudge in scrambles; the panel can override with a manual call.
 
-用法：
-  source scripts/joint_test/env_joint_d10.sh        # 或经 match_official.sh 包装
+Usage:
+  source scripts/joint_test/env_joint_d10.sh        # or via the match_official.sh wrapper
   python3 scripts/joint_test/match_official.py --robots robot_01 robot_02 robot_03 \
-          --our-side a --http-port 8092           # 单队 3 台
-  python3 scripts/joint_test/match_official.py    # 缺省读 active_players.env（六台双队）
+          --our-side a --http-port 8092           # single team, 3 robots
+  python3 scripts/joint_test/match_official.py    # reads active_players.env by default (six robots, two teams)
 
-依赖：域 10（sim / bridge 在跑）；referee_ui 可选（不可达时仅摆球，联动降级并记事件）。
-退出码：0 正常退出（--duration 到期 / SIGTERM）；2 环境缺 rclpy 或消息包。
+Dependencies: domain 10 (sim / bridge running); referee_ui optional (when unreachable only placement runs, linkage degrades and is logged as an event).
+Exit codes: 0 normal exit (--duration expired / SIGTERM); 2 environment lacks rclpy or message packages.
 """
 import argparse
 import json
@@ -69,41 +69,41 @@ try:
     from yesense_interface.msg import NavAll
     from robot_interfaces.msg import RobotState
     from game_controller_interface.msg import GameControlData
-except ImportError as _e:  # 未 source 环境时给可读提示
+except ImportError as _e:  # readable hint when the environment has not been sourced
     print(f"[match_official] ROS 环境不完整（{_e}）；请先 source scripts/joint_test/env_joint_d10.sh",
           file=sys.stderr)
     sys.exit(2)
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# ---- 场地几何（MuJoCo 世界系；与 soccer_field.xml / sim CheckBallGoalReset 一致）----
-FIELD_HALF_LEN = 7.0        # 门线 |x|
-FIELD_HALF_WID = 4.5        # 边线 |y|
-GOAL_MOUTH_HALF_Y = 1.30    # 门柱 |y|
-GOAL_MOUTH_Z = 1.3          # 横梁高判定
-LINE_Z = 1.5                # 球高于该高度越线不算出界（等落地再判）
-BALL_LINE_MARGIN = 0.60     # 摆点内缩 m（2026-10-09 由 0.15 加大到 0.40，再因机器人在球
-                            # 附近走动把贴线球蹭出界上调到 0.60；仍 > 到位容差 0.2m）
-OUT_CONFIRM = 0.30          # 出界确认时长 s（连续在界外超过该时长才判，防围球推挤抖动）
-BALL_Z = 0.11               # 摆球高度（sim 会夹到 >=0.11）
-GOAL_KICK_X = 5.80          # 球门球摆点 |x|（门线内 1.2m）
-GOAL_KICK_HALF_Y = 2.0      # 球门球摆点 |y| 上限
-HARD_X, HARD_Y = 10.0, 7.0  # 球飞出仿真范围兜底
-BALL_STALE = 1.5            # 球位静默视为数据断流
-NAV_MAX_AGE = 0.5           # 触球判定只采信该时延内的机身位姿
+# ---- Field geometry (MuJoCo world frame; consistent with soccer_field.xml / sim CheckBallGoalReset) ----
+FIELD_HALF_LEN = 7.0        # goal line |x|
+FIELD_HALF_WID = 4.5        # sideline |y|
+GOAL_MOUTH_HALF_Y = 1.30    # goal post |y|
+GOAL_MOUTH_Z = 1.3          # crossbar height criterion
+LINE_Z = 1.5                # ball crossing the line above this height is not out (wait until it lands)
+BALL_LINE_MARGIN = 0.60     # placement inset, m (2026-10-09 increased from 0.15 to 0.40, then raised to 0.60 because robots walking near the ball
+                            # brushed balls on the line out of bounds; still > positioning tolerance 0.2m)
+OUT_CONFIRM = 0.30          # out-of-bounds confirmation time, s (only called after staying out continuously this long; prevents jitter from pushing around the ball)
+BALL_Z = 0.11               # placement height (sim clamps to >=0.11)
+GOAL_KICK_X = 5.80          # goal kick placement |x| (1.2m inside the goal line)
+GOAL_KICK_HALF_Y = 2.0      # goal kick placement |y| upper bound
+HARD_X, HARD_Y = 10.0, 7.0  # fallback when the ball flies out of the sim range
+BALL_STALE = 1.5            # ball position silent this long is treated as a data dropout
+NAV_MAX_AGE = 0.5           # touch detection only trusts body poses within this latency
 
-# ---- 判罚参数 ----
-TOUCH_DIST = 0.70           # 触球判定距离阈值 m（机身中心到球心；脚部触球约 0.4~0.6m）
-TOUCH_WINDOW = 0.8          # 触球回溯窗口 s
-OUT_LOCK = 2.0              # 出界判定后免疫窗 s（防抖 + 摆球重发窗口）
-GOAL_LOCK = 3.0             # 进球判定后免疫窗 s（等 sim 回中完成）
-RESCUE_COOLDOWN = 3.0       # 兜底收球冷却 s
-SPAWN_RESEND = 4            # 摆球幂等重发次数
-SPAWN_INTERVAL = 0.15       # 摆球重发间隔 s
-TICK = 0.05                 # 判定节拍 s
+# ---- Penalty parameters ----
+TOUCH_DIST = 0.70           # touch distance threshold, m (body center to ball center; foot touch is about 0.4~0.6m)
+TOUCH_WINDOW = 0.8          # touch look-back window, s
+OUT_LOCK = 2.0              # immunity window after an out-of-bounds call, s (debounce + placement resend window)
+GOAL_LOCK = 3.0             # immunity window after a goal call, s (wait for the sim to finish re-centering)
+RESCUE_COOLDOWN = 3.0       # fallback ball recovery cooldown, s
+SPAWN_RESEND = 4            # number of idempotent placement resends
+SPAWN_INTERVAL = 0.15       # placement resend interval, s
+TICK = 0.05                 # decision tick, s
 
-# ---- 发球方就位放行（防"没到位就 SET→PLAYING 后仓促触球再出界"）----
-HOLD_DIST = 1.20            # 就位判定：发球方任一机器人距球 < 该值即发 kicker_ready 放行 m
+# ---- Kicking-side in-position release (prevents "SET->PLAYING before in position, then a hasty touch goes out again") ----
+HOLD_DIST = 1.20            # in-position check: when any robot of the kicking side is closer than this to the ball, send kicker_ready to release, m
 
 STATE2_THROW_IN = 9
 STATE2_GOAL_KICK = 8
@@ -119,11 +119,11 @@ JUDGE_STATE_NAME = {"inside": "监视中", "out_locked": "出界已判·锁定",
 
 
 def resolve_robots():
-    """缺省名单（高→低）：ROBOT_NAMES 环境变量 > active_players.env > robots.env > robot_01~03。"""
+    """Default roster (high -> low priority): ROBOT_NAMES env var > active_players.env > robots.env > robot_01~03."""
     env = os.environ.get("ROBOT_NAMES", "").split()
     if env:
         return env
-    # robocup_sim：默认跟随当前 run 的 roster 名单。
+    # robocup_sim: by default follow the current run's roster.
     try:
         run_id = json.loads((ROOT / "runtime/active.json").read_text())["run_id"]
         state = json.loads((ROOT / "runtime" / run_id / "state.json").read_text())
@@ -150,13 +150,13 @@ def resolve_robots():
 
 
 class RefereeLink:
-    """referee_ui 异步联动：后台线程 1s 刷新快照 + 串行 POST 上报，绝不阻塞 ROS 执行器。"""
+    """Async linkage with referee_ui: background thread refreshes the snapshot every 1s + serial POST reports; never blocks the ROS executor."""
 
     def __init__(self, base_url, on_result=None):
         self.base_url = base_url.rstrip("/")
         self.on_result = on_result
         self.q = queue.Queue()
-        self.snap = None            # 最近一次 /api/snapshot
+        self.snap = None            # most recent /api/snapshot
         self.snap_t = 0.0
         self.reachable = False
         self.ok_count = 0
@@ -171,7 +171,7 @@ class RefereeLink:
         self._stop.set()
 
     def enqueue_freekick(self, secondary, team, ctx):
-        # wait_kicker=true：referee_ui 的 GET_READY 挂起等待就位信号，不再固定计时推进
+        # wait_kicker=true: referee_ui's GET_READY waits for the in-position signal instead of advancing on a fixed timer
         self.q.put(("freekick", {"cmd": "freekick", "secondary": int(secondary),
                                  "team": team, "wait_kicker": True}, ctx))
 
@@ -235,21 +235,21 @@ class RefereeLink:
 
 
 class MatchOfficial:
-    """边裁判定状态机 + 摆球执行 + 面板数据源（全部在 ROS spin 线程内执行）。"""
+    """Line-judge decision state machine + placement execution + panel data source (all run inside the ROS spin thread)."""
 
     def __init__(self, args):
         self.args = args
         self.robots = list(args.robots)
         self.our_side = args.our_side.lower()
-        # 队伍划分：名单前半 = A 队（start_all.sh 生成顺序：A 队在前），与 GT 逐机
-        # gt_world_reverse 派生一致（A=true 守 +x 攻 -x）。
+        # Team split: first half of the roster = team A (start_all.sh generation order: team A first), consistent with the per-robot GT
+        # gt_world_reverse derivation (A=true defends +x, attacks -x).
         half = (len(self.robots) + 1) // 2
         self.team_of = {n: ("A" if i < half else "B") for i, n in enumerate(self.robots)}
         self.our_team = "A" if self.our_side == "a" else "B"
         self.opp_team = "B" if self.our_team == "A" else "A"
         self.auto = not args.no_auto
 
-        # ---- ROS 数据缓存（回调写，tick/面板读；同线程写 + GIL 读，原子够用）----
+        # ---- ROS data cache (written by callbacks, read by tick/panel; same-thread writes + GIL reads, atomic enough) ----
         self.ball = None            # (x, y, z, t)
         self.nav = {n: None for n in self.robots}       # (x, y, yaw, alt, t)
         self.rstate = {n: None for n in self.robots}    # (state, name, mode, t)
@@ -260,23 +260,23 @@ class MatchOfficial:
         self._hz_t = time.time()
         self._ball_stale = False
 
-        # ---- 判定状态机 ----
+        # ---- Decision state machine ----
         self.judge_state = "inside"
         self.lock_until = 0.0
-        self.out_since = None           # 出界确认计时起点（防抖）
-        self.fk_hold = None             # 就位放行监视 {secondary, side, ctx, at, ready}（None=无）
-        self.frames = deque(maxlen=60)  # (t, (bx,by)|None, {name:(x,y)}) 供触球回溯
+        self.out_since = None           # start time of out-of-bounds confirmation (debounce)
+        self.fk_hold = None             # in-position release watch {secondary, side, ctx, at, ready} (None = none)
+        self.frames = deque(maxlen=60)  # (t, (bx,by)|None, {name:(x,y)}) for touch look-back
 
-        # ---- 摆球幂等重发 ----
+        # ---- Idempotent placement resend ----
         self.spawn_target = None    # (x, y, next_t, left)
 
-        # ---- 事件流 / 计数 ----
+        # ---- Event stream / counters ----
         self.events = deque(maxlen=300)
         self.counters = {"out": 0, "corner": 0, "goal_kick": 0, "goal": 0,
                          "rescue": 0, "manual": 0, "referee_ok": 0, "referee_fail": 0}
-        self.last_judge = None      # 最近一次判罚摘要（面板标题条）
+        self.last_judge = None      # summary of the most recent call (panel title bar)
 
-        # ---- 面板手动命令队列（HTTP 线程 → tick 线程）----
+        # ---- Panel manual command queue (HTTP thread -> tick thread) ----
         self.cmd_q = queue.Queue()
         self.referee = RefereeLink(args.referee_url, on_result=self._on_referee_result)
         self.node = None
@@ -284,7 +284,7 @@ class MatchOfficial:
         self.pub_set_twist = None
         self.httpd = None
 
-    # ================================================================ 日志 ----
+    # ================================================================ Logging ----
     def log_event(self, kind, msg):
         ev = {"t": time.time(), "ts": datetime.now().strftime("%H:%M:%S"),
               "kind": kind, "msg": msg}
@@ -292,12 +292,12 @@ class MatchOfficial:
         print(f"[{ev['ts']}][{kind}] {msg}", flush=True)
 
     def _on_referee_result(self, msg):
-        """RefereeLink 工作线程回调：仅追加事件（deque.append 线程安全）。"""
+        """RefereeLink worker thread callback: only appends events (deque.append is thread-safe)."""
         ok = msg.startswith("已上报")
         self.counters["referee_ok" if ok else "referee_fail"] += 1
         self.log_event("referee", msg)
 
-    # ============================================================ ROS 接口 ----
+    # ============================================================ ROS interface ----
     def bind_ros(self, node):
         self.node = node
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT,
@@ -333,7 +333,7 @@ class MatchOfficial:
 
         node.create_subscription(GameControlData, "/soccer/game_controller", on_gc, qos)
 
-        # 摆球发布必须可靠（sim 的 /sim/set_ball_pose 订阅用默认 reliable，be 发布不匹配）
+        # Placement publishing must be reliable (sim's /sim/set_ball_pose subscription uses default reliable; a best-effort publisher would not match)
         self.pub_set_ball = node.create_publisher(Point, "/sim/set_ball_pose", 10)
         self.pub_set_twist = node.create_publisher(Vector3, "/sim/set_ball_twist", 10)
         self.timer = node.create_timer(TICK, self.tick)
@@ -358,7 +358,7 @@ class MatchOfficial:
                 self.strategy[name] = {"raw": msg.data[:200]}
         return cb
 
-    # ============================================================== 判定核心 ----
+    # ============================================================== Decision core ----
     def tick(self):
         now = time.time()
         self._drain_cmds()
@@ -366,13 +366,13 @@ class MatchOfficial:
         self._sample_frame(now)
         self._maybe_signal_kicker_ready(now)
 
-        # 球位频率统计（2s 窗）
+        # Ball position rate statistics (2s window)
         if now - self._hz_t >= 2.0:
             self._ball_hz = self._ball_cnt / (now - self._hz_t)
             self._ball_cnt = 0
             self._hz_t = now
 
-        # 数据静默边沿告警（启动初期尚未收到过球位时不报静默）
+        # Edge alarm on data silence (no silence alarm early on before any ball position has been received)
         stale = self.ball is None or now - self.ball[3] > BALL_STALE
         if stale != self._ball_stale:
             if stale and self.ball is not None:
@@ -383,7 +383,7 @@ class MatchOfficial:
                     self.log_event("info", "球位数据恢复：继续自动判定")
                 self._ball_stale = False
 
-        # 锁释放
+        # Release locks
         if self.judge_state != "inside" and now >= self.lock_until:
             self.judge_state = "inside"
             self.out_since = None
@@ -392,7 +392,7 @@ class MatchOfficial:
             self._check_lines(now)
 
     def _sample_frame(self, now):
-        """每 tick 采样一帧（球 + 逐机位姿）供触球回溯；位姿过期机位记 None。"""
+        """Sample one frame per tick (ball + per-robot poses) for touch look-back; robots with stale poses are recorded as None."""
         ball_xy = (self.ball[0], self.ball[1]) if self.ball else None
         robs = {}
         for n in self.robots:
@@ -401,7 +401,7 @@ class MatchOfficial:
         self.frames.append((now, ball_xy, robs))
 
     def _last_toucher(self, now):
-        """回溯窗口内最近的触球机器人名；无记录返回 None。"""
+        """Name of the most recent touching robot within the look-back window; None if there is no record."""
         best = None  # (t, name)
         for ft, fball, frobs in self.frames:
             if ft < now - TOUCH_WINDOW or fball is None:
@@ -415,22 +415,22 @@ class MatchOfficial:
         return best[1] if best else None
 
     def _maybe_signal_kicker_ready(self, now):
-        """发球方就位放行：判罚后监视发球方位置，任一机器人距球 <HOLD_DIST 即通知
-        referee_ui 放行（GET_READY 挂起 → SET）。
+        """Kicking-side in-position release: after a call, watch the kicking side's positions; when any robot is <HOLD_DIST from the ball, notify
+        referee_ui to release (GET_READY waiting -> SET).
 
-        referee_ui 判罚时序以 wait_kicker=true 启动后，GET_READY 不再固定计时推进，
-        而是挂起等待本信号（referee_ui 另有 30s 兜底超时，防机器人故障永久挂起）。
-        这里在摆球完成（spawn_target 为空，防拿旧出界点误判）且球位新鲜时，检查
-        发球方到球的最小距离：就位即发 kicker_ready，一次性（ready 置位去重）。
+        Once referee_ui's penalty timing starts with wait_kicker=true, GET_READY no longer advances on a fixed timer
+        but waits for this signal (referee_ui also has a 30s fallback timeout so a faulty robot cannot hang it forever).
+        Here, once placement is done (spawn_target empty, to avoid misjudging with the old out-of-bounds point) and the ball position is fresh, check
+        the kicking side's minimum distance to the ball: send kicker_ready once in position, only once (deduplicated by setting ready).
         """
         h = self.fk_hold
         if h is None or h.get("ready"):
             return
-        if self.spawn_target:               # 摆球未完成前不判（球位可能仍是旧出界点）
+        if self.spawn_target:               # no decision before placement is done (ball position may still be the old out-of-bounds point)
             return
         if not self.ball or now - self.ball[3] > BALL_STALE:
             return
-        # 发球方各机到球的最小距离（nav 位姿缺失/过期视为无数据）
+        # Minimum distance from each kicking-side robot to the ball (missing/stale nav poses count as no data)
         team = self.our_team if h["side"] == "our" else self.opp_team
         bx, by = self.ball[0], self.ball[1]
         d_min = None
@@ -451,18 +451,18 @@ class MatchOfficial:
     def _check_lines(self, now):
         x, y, z = self.ball[0], self.ball[1], self.ball[2]
 
-        # 硬兜底：球飞出仿真范围/掉出场外 -> 收回场心（不判罚）
+        # Hard fallback: ball flew out of the sim range / fell off the field -> recover to center (no call)
         if abs(x) > HARD_X or abs(y) > HARD_Y or z < -0.5:
             self._rescue(now, x, y, z)
             return
 
-        # 进球（与 sim CheckBallGoalReset 同一判定式）
+        # Goal (same criterion as sim CheckBallGoalReset)
         if abs(x) > FIELD_HALF_LEN and abs(y) < GOAL_MOUTH_HALF_Y and z < GOAL_MOUTH_Z:
             self._on_goal(now, x, y)
             return
 
-        # 出界（球高于 LINE_Z 视为空中掠过，等落地再判）；连续 OUT_CONFIRM 秒在界外
-        # 才判定，防"球员围球推挤/贴线滚动"的瞬时抖动造成判定轰炸。
+        # Out of bounds (ball above LINE_Z is treated as passing overhead; wait until it lands); only called after OUT_CONFIRM seconds
+        # continuously out, to prevent a flood of calls from momentary jitter of "players pushing around the ball / ball rolling along the line".
         outside = z < LINE_Z and (abs(y) > FIELD_HALF_WID or abs(x) > FIELD_HALF_LEN)
         if not outside:
             self.out_since = None
@@ -483,26 +483,26 @@ class MatchOfficial:
         toucher_team = self.team_of.get(toucher) if toucher else None
 
         if kind == "边线":
-            # 界外球：触球方出界 -> 对方发球；无触球 -> 归我方（演示默认，面板可手动改）
+            # Throw-in: touching side put it out -> opponent restarts; no touch -> ours (demo default, can be changed manually on the panel)
             kick_team = self.opp_team if toucher_team == self.our_team else self.our_team
             secondary = STATE2_THROW_IN
             label = "界外球"
             px = max(-(FIELD_HALF_LEN - BALL_LINE_MARGIN), min(FIELD_HALF_LEN - BALL_LINE_MARGIN, x))
             py = math.copysign(FIELD_HALF_WID - BALL_LINE_MARGIN, y or 1.0)
         else:
-            # 底线出界：区分触球方是"攻该门"还是"守该门"。
-            # our_side=a（我方攻 x=-7 门）：x<0 门由我方进攻、对方把守。
+            # Over the goal line: distinguish whether the touching side "attacks this goal" or "defends this goal".
+            # our_side=a (we attack the x=-7 goal): the x<0 goal is attacked by us and defended by the opponent.
             attacker = self.our_team if ((x < 0) == (self.our_side == "a")) else self.opp_team
             defender = self.opp_team if attacker == self.our_team else self.our_team
             if toucher_team == attacker:
-                # 进攻方踢出底线 -> 球门球（防守方发）
+                # Attacker kicked it over the goal line -> goal kick (taken by the defending side)
                 kick_team = defender
                 secondary = STATE2_GOAL_KICK
                 label = "球门球"
                 px = math.copysign(GOAL_KICK_X, x)
                 py = max(-GOAL_KICK_HALF_Y, min(GOAL_KICK_HALF_Y, y))
             else:
-                # 防守方碰出（或无触球）-> 角球（进攻方发）
+                # Defender put it out (or no touch) -> corner kick (taken by the attacking side)
                 kick_team = attacker
                 secondary = STATE2_CORNER_KICK
                 label = "角球"
@@ -524,11 +524,11 @@ class MatchOfficial:
                         "ctx": f"{label}→{kick_team}队", "at": now, "ready": False}
 
     def _on_goal(self, now, x, y):
-        # 球进 x<0 门时：our_side=a 则我方得分，否则对方得分
-        self.fk_hold = None   # 进球结束出界判罚，停止就位监视
+        # Ball into the x<0 goal: our_side=a means we score, otherwise the opponent scores
+        self.fk_hold = None   # a goal ends the out-of-bounds call; stop the in-position watch
         side = "our" if ((x < 0) == (self.our_side == "a")) else "opp"
         team = self.our_team if side == "our" else self.opp_team
-        self._apply_ball(0.0, 0.0)   # 立即回场心（sim ball_goal_reset 1s 后同样回中，幂等）
+        self._apply_ball(0.0, 0.0)   # back to center immediately (sim ball_goal_reset also re-centers after 1s; idempotent)
         self.counters["goal"] += 1
         self.judge_state = "goal_locked"
         self.lock_until = now + GOAL_LOCK
@@ -538,7 +538,7 @@ class MatchOfficial:
         self.referee.enqueue_goal(side, f"进球→{team}队得分")
 
     def _rescue(self, now, x, y, z):
-        self.fk_hold = None   # 兜底收球，停止就位监视
+        self.fk_hold = None   # fallback recovery; stop the in-position watch
         self._apply_ball(0.0, 0.0)
         self.counters["rescue"] += 1
         self.judge_state = "out_locked"
@@ -546,9 +546,9 @@ class MatchOfficial:
         self.last_judge = {"t": now, "kind": "兜底", "msg": "球飞出仿真范围→收回场心"}
         self.log_event("rescue", f"球飞出仿真范围 ({x:+.2f},{y:+.2f},{z:+.2f}) → 兜底收回场心")
 
-    # ============================================================== 摆球执行 ----
+    # ============================================================== Placement execution ----
     def _apply_ball(self, x, y):
-        """登记摆球目标：tick 内幂等重发 SPAWN_RESEND 次并清零球速。"""
+        """Register a placement target: resent idempotently SPAWN_RESEND times within ticks, and the ball velocity is zeroed."""
         self.spawn_target = (x, y, 0.0, SPAWN_RESEND)
 
     def _service_spawn(self, now):
@@ -558,7 +558,7 @@ class MatchOfficial:
         if left <= 0:
             self.spawn_target = None
             return
-        # 到位 = 目标点附近（0.08m）且确实在场内（防"球停在界外 5cm 内"被误判到位）
+        # In position = near the target point (0.08m) and actually on the field (prevents "ball stopped within 5cm outside the line" being misjudged as in position)
         if (self.ball and abs(self.ball[0] - sx) < 0.08 and abs(self.ball[1] - sy) < 0.08
                 and abs(self.ball[0]) <= FIELD_HALF_LEN - 0.02
                 and abs(self.ball[1]) <= FIELD_HALF_WID - 0.02):
@@ -568,10 +568,10 @@ class MatchOfficial:
             msg = Point()
             msg.x, msg.y, msg.z = sx, sy, BALL_Z
             self.pub_set_ball.publish(msg)
-            self.pub_set_twist.publish(Vector3())  # 全 0 = 清零球速
+            self.pub_set_twist.publish(Vector3())  # all 0 = zero the ball velocity
             self.spawn_target = (sx, sy, now + SPAWN_INTERVAL, left - 1)
 
-    # ========================================================== 手动命令处理 ----
+    # ========================================================== Manual command handling ----
     def _drain_cmds(self):
         while True:
             try:
@@ -580,7 +580,7 @@ class MatchOfficial:
                 return
             try:
                 self._exec_cmd(c)
-            except Exception as e:  # 面板输入非法不让 tick 崩
+            except Exception as e:  # invalid panel input must not crash the tick
                 self.log_event("info", f"手动命令失败：{c!r}（{e}）")
 
     def _ball_xy_or(self, dx, dy):
@@ -597,12 +597,12 @@ class MatchOfficial:
             x = max(-6.95, min(6.95, float(c.get("x", 0.0))))
             y = max(-4.45, min(4.45, float(c.get("y", 0.0))))
             self._apply_ball(x, y)
-            self.fk_hold = None   # 人工干预摆球，停止就位监视
+            self.fk_hold = None   # manual placement intervention; stop the in-position watch
             self.counters["manual"] += 1
             self.log_event("info", f"手动摆球 → ({x:+.2f},{y:+.2f})")
         elif k == "place_center":
             self._apply_ball(0.0, 0.0)
-            self.fk_hold = None   # 人工干预摆球，停止就位监视
+            self.fk_hold = None   # manual placement intervention; stop the in-position watch
             self.counters["manual"] += 1
             self.log_event("info", "手动摆球 → 场心")
         elif k == "judge":
@@ -619,7 +619,7 @@ class MatchOfficial:
                 py = math.copysign(FIELD_HALF_WID - BALL_LINE_MARGIN, by or 1.0)
                 label = "界外球"
             elif secondary == STATE2_CORNER_KICK:
-                # 角球点取"我方/对方进攻端"角落
+                # Corner spot is taken at the "our/opponent attacking end" corner
                 sx = -1.0 if (team == "our") == (self.our_side == "a") else 1.0
                 px = sx * (FIELD_HALF_LEN - BALL_LINE_MARGIN)
                 py = math.copysign(FIELD_HALF_WID - BALL_LINE_MARGIN, by or 1.0)
@@ -644,7 +644,7 @@ class MatchOfficial:
                 raise ValueError(f"side 仅支持 our/opp，收到 {side}")
             self._apply_ball(0.0, 0.0)
             self.referee.enqueue_goal(side, f"手动进球→{'我方' if side == 'our' else '对方'}")
-            self.fk_hold = None   # 进球结束出界判罚，停止就位监视
+            self.fk_hold = None   # a goal ends the out-of-bounds call; stop the in-position watch
             self.counters["manual"] += 1
             self.judge_state = "goal_locked"
             self.lock_until = now + GOAL_LOCK
@@ -657,7 +657,7 @@ class MatchOfficial:
         else:
             raise ValueError(f"未知命令: {k!r}")
 
-    # ============================================================== 面板数据 ----
+    # ============================================================== Panel data ----
     def snapshot(self):
         now = time.time()
 
@@ -723,7 +723,7 @@ class MatchOfficial:
             "events": events,
         }
 
-    # ============================================================== 生命周期 ----
+    # ============================================================== Lifecycle ----
     def start_threads(self):
         self.referee.start()
         PanelHandler.app = self
@@ -738,11 +738,11 @@ class MatchOfficial:
             self.httpd.shutdown()
 
 
-# ================================================================ HTTP 面板 ----
+# ================================================================ HTTP panel ----
 class PanelHandler(BaseHTTPRequestHandler):
-    """内联单页：GET / + /api/snapshot；POST /api/command（命令只入队，tick 线程执行）。"""
+    """Inline single page: GET / + /api/snapshot; POST /api/command (commands are only queued; the tick thread executes them)."""
 
-    app = None  # start_threads 注入（class 属性，与 referee_ui 同风格）
+    app = None  # injected by start_threads (class attribute, same style as referee_ui)
     server_version = "match-official/1.0"
 
     def _send(self, code, body, ctype):
@@ -758,14 +758,14 @@ class PanelHandler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False),
                    "application/json; charset=utf-8")
 
-    def do_GET(self):  # noqa: N802（http.server 命名约定）
+    def do_GET(self):  # noqa: N802 (http.server naming convention)
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
             self._send(200, INDEX_HTML, "text/html; charset=utf-8")
         elif path == "/api/snapshot":
             try:
                 self._send_json(self.app.snapshot())
-            except Exception as exc:  # 兜底：不让单个请求打断服务
+            except Exception as exc:  # fallback: a single request must not break the service
                 self._send_json({"error": str(exc)}, 500)
         else:
             self.send_error(404, "not found")
@@ -780,13 +780,13 @@ class PanelHandler(BaseHTTPRequestHandler):
             cmd = json.loads(raw.decode() or "{}")
             if not isinstance(cmd, dict):
                 raise ValueError("body 必须是 JSON 对象")
-            # HTTP 线程只入队；由 ROS tick 线程执行（发布/状态机不跨线程）
+            # The HTTP thread only queues; the ROS tick thread executes (publishing/state machine do not cross threads)
             self.app.cmd_q.put(cmd)
             self._send_json({"ok": True, "queued": cmd})
         except Exception as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
 
-    def log_message(self, fmt, *args):  # 轮询/静态资源不刷屏
+    def log_message(self, fmt, *args):  # no log spam for polling/static resources
         msg = fmt % args
         if "/api/snapshot" in msg or "GET / " in msg or "favicon" in msg:
             return

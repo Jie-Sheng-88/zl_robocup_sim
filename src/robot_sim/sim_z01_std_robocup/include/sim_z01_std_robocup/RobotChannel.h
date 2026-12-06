@@ -11,7 +11,7 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include "mj_sim/MotorSpec.h"
-#include "mj_sim/MujocoSimBase.h"  // mj::Simulate（深度相机槽位 API）
+#include "mj_sim/MujocoSimBase.h"  // mj::Simulate (depth camera slot API)
 #include "sim_common/MjInterface.hpp"
 #include "sim_common/RobotRosChannel.hpp"
 #include "sim_common/SimRosNodeBase.hpp"
@@ -19,7 +19,7 @@
 
 namespace sim_z01_std_robocup {
 
-// 一台机器人的出生/复位姿态（世界系）。
+// Spawn/reset pose of one robot (world frame).
 struct SpawnPose {
   double x{0.0};
   double y{0.0};
@@ -28,74 +28,74 @@ struct SpawnPose {
 };
 
 struct RobotChannelOptions {
-  sim_common::SimRosNodeOptions ros;    // 节点名/话题前缀/控制关节名/布局/状态消息
-  sim_common::MjInterfaceConfig mj_config;  // 名字已带 robot_0X_ 前缀
-  // 初始关节角（控制关节顺序，29 个）。空 = 全部为 0。
-  // 在初始化（InitRobotState）与 /reload_* 时使用；/reset_* 不碰关节。
+  sim_common::SimRosNodeOptions ros;    // node name / topic prefix / control joint names / layout / status message
+  sim_common::MjInterfaceConfig mj_config;  // names already carry the robot_0X_ prefix
+  // Initial joint angles (control joint order, 29). Empty = all 0.
+  // Used at initialization (InitRobotState) and on /reload_*; /reset_* does not touch joints.
   std::vector<double> initial_joint_positions;
-  std::int64_t state_publish_period_us{5000};  // JointStates/IMU 发布节拍
-  std::int64_t camera_period_us{33333};        // 深度相机发布周期（0 = 关闭）
-  // 物理线程等待深度帧的上限。0 = 异步（推荐）：本轮只请求，下一轮取帧发布，
-  // 物理线程不会因为 6 路相机而阻塞。
+  std::int64_t state_publish_period_us{5000};  // JointStates/IMU publish tick
+  std::int64_t camera_period_us{33333};        // depth camera publish period (0 = off)
+  // Upper bound the physics thread waits for a depth frame. 0 = asynchronous (recommended): this round only requests, the next round fetches and publishes,
+  // so the physics thread never blocks because of 6 cameras.
   std::int64_t depthcam_wait_us{0};
-  // 误差注入（传感器误差 + 执行延迟）。每台机器人一份，种子由 spec.index 派生，
-  // 所以 6 台的零位偏置/IMU 零偏各不相同。
+  // Error injection (sensor errors + actuation delay). One per robot, with the seed derived from spec.index,
+  // so the 6 robots all have different zero offsets / IMU biases.
   sim_common::SimErrorOptions errors{};
-  // robocup_sim 多机补丁：false = 未上场。该台不发布状态/相机、不接收控制，
-  // 由主节点每个物理步 Park() 到场外。
+  // robocup_sim multi-robot patch: false = not on the field. That robot publishes no state/camera and accepts no control,
+  // and is Park()-ed off the field by the main node every physics step.
   bool active{true};
 };
 
-// RobotChannel = 模型里一台机器人的 MuJoCo 绑定 + 一套 ROS 话题。
+// RobotChannel = MuJoCo binding of one robot in the model + one set of ROS topics.
 //
-// 线程约定：
-//   - ComputeControl / PublishTick / CameraTick / ApplyPose 只允许物理线程调用；
-//   - ROS 侧只有订阅回调与 DriverStatus 定时器跑在 executor 线程，它们只入队/置位。
+// Threading convention:
+//   - ComputeControl / PublishTick / CameraTick / ApplyPose may only be called from the physics thread;
+//   - on the ROS side only subscription callbacks and the DriverStatus timer run on the executor thread; they only enqueue/set bits.
 class RobotChannel {
  public:
   RobotChannel(const RobotModelSpec& spec, const RobotChannelOptions& opts,
                const rclcpp::NodeOptions& node_options);
   ~RobotChannel() = default;
 
-  // 模型加载后第一步：建立 MuJoCo 名字->索引映射、缓存基座地址。
-  // 必须在 InitRobotState 之前调用（初始姿态按 MuJoCo 名字写 qpos）。
+  // First step after model load: build the MuJoCo name->index mapping and cache the base addresses.
+  // Must be called before InitRobotState (the initial pose writes qpos by MuJoCo name).
   bool LoadModel(mjModel* model);
 
-  // 深度相机槽位与 camera_info（需要 mj::Simulate，即必须在 sim_->Load 之后调用）。
+  // Depth camera slot and camera_info (needs mj::Simulate, i.e. must be called after sim_->Load).
   bool ConfigureCamera(const mjModel* model, mj::Simulate* sim);
 
-  // 每个仿真步：读取当前状态 + 消费最新命令 + 写 d->ctrl（前馈 + PD + 电机限幅）。
+  // Every sim step: read the current state + consume the latest command + write d->ctrl (feedforward + PD + motor limits).
   void ComputeControl(const mjModel* model, mjData* data);
 
-  // 本机器人执行器的延迟施加（由主节点的 PostComputeControl 按机器人循环调用）。
+  // Apply the delay to this robot's actuators (called per robot in a loop by the main node's PostComputeControl).
   void ApplyTorqueDelay(mjData* data);
 
-  // 按 state_publish_period_us 节拍发布 JointStates/IMU。
-  // time_reset：仿真时间被重置/重新对齐（由主节点按 sync_sim 判定）。
+  // Publish JointStates/IMU at the state_publish_period_us tick.
+  // time_reset: sim time was reset/realigned (decided by the main node via sync_sim).
   void PublishTick(const mjData* data, std::int64_t time_us, bool time_reset);
 
-  // 按 camera_period_us 节拍请求并发布深度相机图像。
+  // Request and publish depth camera images at the camera_period_us tick.
   void CameraTick(std::int64_t time_us, bool time_reset);
 
-  // 启动初始化：基座位姿 + 关节角（initial_joint_positions）+ 关节速度清零。
-  // 不动命令缓存（启动时本来就是空的）。
+  // Startup initialization: base pose + joint angles (initial_joint_positions) + joint velocities zeroed.
+  // Does not touch the command cache (it is empty at startup anyway).
   void ApplyPose(mjData* data, const SpawnPose& pose);
 
-  // /reload_*：**完整重载到初始状态**——基座位姿 + 关节角回到 initial_joint_positions
-  // + 关节/基座速度清零 + 清空命令缓存（关节力矩回到初始的 0/未使能）。
+  // /reload_*: **full reload to the initial state** -- base pose + joint angles back to initial_joint_positions
+  // + joint/base velocities zeroed + command cache cleared (joint torques back to the initial 0/disabled).
   void ReloadToInitial(mjData* data, const SpawnPose& pose);
 
-  // /reset_*：只把基座挪到场边（位置 + 朝向 + **基座**速度清零），
-  // 关节角、关节速度与关节力矩（命令缓存）全部保持不变，控制侧可无缝继续。
-  // 返回 false 表示基座地址无效（未初始化/名字不匹配）。
+  // /reset_*: only moves the base to the field side (position + heading + **base** velocity zeroed);
+  // joint angles, joint velocities and joint torques (command cache) all stay unchanged, so the control side can continue seamlessly.
+  // Returns false if the base address is invalid (not initialized / name mismatch).
   bool ResetBase(mjData* data, const SpawnPose& pose);
 
-  // robocup_sim 多机补丁：把未上场机器人冻结到场地下方（z=-20），清零基座/关节
-  // 速度与执行器输出。每个物理步调用；首次调用会清空命令缓存。
+  // robocup_sim multi-robot patch: freeze a robot not on the field below the field (z=-20), zero the base/joint
+  // velocities and actuator outputs. Called every physics step; the first call clears the command cache.
   void Park(mjData* data);
   bool active() const { return opts_.active; }
 
-  // 复位后让下一个 tick 立即发布（上层能马上看到新状态）。
+  // After a reset, publish immediately on the next tick (so upper layers see the new state right away).
   void ForcePublishNextTick() {
     next_pub_time_us_ = -1;
     next_cam_time_us_ = -1;
@@ -109,10 +109,10 @@ class RobotChannel {
   bool ready() const { return ready_; }
   sim_common::MjInterface& mj_interface() { return mj_interface_; }
   sim_common::RobotRosChannel& ros() { return *ros_; }
-  // 本机器人的 ROS 节点（主节点把它加入共享 executor）。
+  // This robot's ROS node (the main node adds it to the shared executor).
   std::shared_ptr<rclcpp::Node> node() const { return ros_; }
 
-  // 当前基座水平位置（出生点避碰用）。
+  // Current horizontal base position (used for spawn-point collision avoidance).
   Eigen::Vector2d BaseXy(const mjData* data) const;
 
  private:
@@ -121,13 +121,13 @@ class RobotChannel {
   RobotModelSpec spec_;
   RobotChannelOptions opts_;
   sim_common::MjInterface mj_interface_;
-  // 误差注入：加载时按 opts_.errors.seed + spec_.index 抽一次，Reload 后不变。
+  // Error injection: drawn once at load by opts_.errors.seed + spec_.index; unchanged after Reload.
   sim_common::SimErrorModel error_model_;
   std::shared_ptr<sim_common::RobotRosChannel> ros_;
-  std::vector<motor_spec::MotorSpec> motor_specs_;  // 与 spec 的 29 个关节对齐
+  std::vector<motor_spec::MotorSpec> motor_specs_;  // aligned with the spec's 29 joints
 
   mj::Simulate* sim_{nullptr};
-  const mjModel* model_{nullptr};  // LoadModel 后有效（重载需要 nv）
+  const mjModel* model_{nullptr};  // valid after LoadModel (reload needs nv)
   bool ready_{false};
   int depth_slot_{-1};
   unsigned int last_depth_frame_{0};
@@ -136,15 +136,15 @@ class RobotChannel {
   int depth_width_{0};
   int depth_height_{0};
 
-  // 状态向量约定与 robot_header 的 SystemQ/SystemDq/SystemTau 一致：
-  // q 前 7 位是基座位姿、关节从 7 开始；dq/tau 前 6 位是基座速度/角速度。
+  // The state vector convention matches robot_header's SystemQ/SystemDq/SystemTau:
+  // the first 7 entries of q are the base pose, joints start at 7; the first 6 entries of dq/tau are base velocity/angular velocity.
   Eigen::VectorXd q_rel_;
   Eigen::VectorXd dq_rel_;
   Eigen::VectorXd tau_rel_;
   Eigen::Vector3d acc_{Eigen::Vector3d::Zero()};
 
-  // 发布出去的那份快照（q_rel_ 经 errors.feedback_* 后的结果），与 q_rel_ 分开：
-  // q_rel_ 是 PD 回路输入，原地改它会让控制环也吃到滞后。PublishImuFrame 仍用新鲜值。
+  // The published snapshot (q_rel_ after errors.feedback_*), kept separate from q_rel_:
+  // q_rel_ is the PD loop input; modifying it in place would make the control loop see the lag too. PublishImuFrame still uses fresh values.
   Eigen::VectorXd q_pub_;
   Eigen::VectorXd dq_pub_;
   Eigen::VectorXd tau_pub_;

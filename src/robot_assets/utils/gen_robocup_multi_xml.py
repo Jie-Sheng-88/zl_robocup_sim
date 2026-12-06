@@ -1,35 +1,35 @@
 #!/usr/bin/env python3
-"""生成 RoboCup 多机器人场景 XML（Z01_std_robocup）。
+"""Generate the RoboCup multi-robot scene XML (Z01_std_robocup).
 
-做什么
+What it does
 ------
-把单机模板 Z01_std_parallel_ankle 的机器人本体复制 N 份（默认 6 台），
-每份的 body/joint/site/geom/camera/sensor/actuator/tendon/equality 名字统一加
-`robot_0X_` 前缀（MuJoCo 3.1.1 里重名对象会直接导致整模型加载失败），
-再复用 Z01_std_football_player 的足球场场景（草坪/白线/双方球门/足球/预览点）。
+Copies the robot body of the single-robot template Z01_std_parallel_ankle N times (6 by default),
+adds a uniform `robot_0X_` prefix to each copy's body/joint/site/geom/camera/sensor/actuator/tendon/equality
+names (in MuJoCo 3.1.1 duplicate names make the whole model fail to load),
+then reuses the soccer field scene of Z01_std_football_player (grass/white lines/both goals/ball/preview point).
 
-为什么用生成器而不是手写
+Why a generator instead of writing it by hand
 ------------------------
-一台机器人的 body 子树有 34 个 body、60 个 geom、19 个 site，6 台手写无法维护；
-生成脚本 + check-in 的产物是唯一可重放的做法。
+One robot's body subtree has 34 bodies, 60 geoms and 19 sites; writing 6 of them by hand is unmaintainable;
+a generator script + checked-in output is the only reproducible approach.
 
-资产复用方式（零网格重复）
+How assets are reused (zero mesh duplication)
 --------------------------
-输出 XML 的 <compiler meshdir> 指向 Z01_std_football_player/meshes/（该目录同时
-含机器人 STL 与 center_circle_ring.obj），纹理/材质/中圈网格用 <include> 引入
-football_player 的 scene/soccer_field_assets.xml；球场的 worldbody（草坪/白线/
-双方球门/足球/预览点）则是**内联**复制进来的——只有这样才能把足球放到场心
-（football_player 把它藏在 z=-100 交给"足球模式"显隐控制），同时不改动
-football_player 的资产。include 都写在主文件里，因而不依赖"include 相对哪个目录解析"。
+The output XML's <compiler meshdir> points to Z01_std_football_player/meshes/ (that directory contains
+both the robot STLs and center_circle_ring.obj); textures/materials/center-circle mesh are pulled in via <include> of
+football_player's scene/soccer_field_assets.xml; the field worldbody (grass/white lines/
+both goals/ball/preview point) is copied in **inline** -- only this way can the ball be placed at the center spot
+(football_player hides it at z=-100 and leaves visibility to "soccer mode") without modifying
+football_player's assets. All includes are written in the main file, so nothing depends on "which directory include resolves against".
 
-足球外观在生成时额外叠加：FIFA Trionda 的带 UV 网格放在 group 0 负责显示，
-原解析碰撞球移到 group 3 隐藏（物理参数不变）；详见 BALL_* 常量与
-utils/gen_trionda_ball_obj.py。
+The ball's appearance is layered on at generation time: the FIFA Trionda UV-mapped mesh sits in group 0 for display,
+and the original analytic collision sphere moves to hidden group 3 (physics parameters unchanged); see the BALL_* constants and
+utils/gen_trionda_ball_obj.py.
 
-用法
+Usage
 ----
-    python3 robot_assets/utils/gen_robocup_multi_xml.py            # 生成
-    python3 robot_assets/utils/gen_robocup_multi_xml.py --check    # 只校验产物
+    python3 robot_assets/utils/gen_robocup_multi_xml.py            # generate
+    python3 robot_assets/utils/gen_robocup_multi_xml.py --check    # only validate the output
 """
 
 import argparse
@@ -44,41 +44,41 @@ ASSETS_DIR = os.path.dirname(SCRIPT_DIR)  # robot_assets/
 DEFAULT_TEMPLATE = os.path.join(ASSETS_DIR, "Z01_std_parallel_ankle/xml/Z01_std_parallel_ankle.xml")
 DEFAULT_FIELD = os.path.join(ASSETS_DIR, "Z01_std_football_player/xml/scene/soccer_field.xml")
 DEFAULT_OUTPUT = os.path.join(ASSETS_DIR, "Z01_std_robocup/xml/Z01_std_robocup.xml")
-# 机器人片段的子目录（相对主 XML 所在目录）：每台一个完整子模型文件。
+# Subdirectory for robot fragments (relative to the main XML's directory): one complete sub-model file per robot.
 ROBOTS_SUBDIR = "robots"
 
-# 6 机场景的物理步长：400 Hz（2.5 ms）。单机模型默认 1 ms，但 6 台人形在 1 ms
-# 下会吃满单核并拖慢发布（实测约 71 Hz）；2.5 ms 实测可稳定 200 Hz，且 5 ms
-# 发布周期正好是 2 个物理步，发布栅格保持均匀。
+# Physics timestep for the 6-robot scene: 400 Hz (2.5 ms). The single-robot model defaults to 1 ms, but 6 humanoids at 1 ms
+# saturate a single core and slow down publishing (measured about 71 Hz); 2.5 ms was measured to hold 200 Hz steadily, and the 5 ms
+# publish period is exactly 2 physics steps, so the publish grid stays uniform.
 SIM_TIMESTEP = "0.0025"
 
-# 6 机场景的接触求解器设置（MuJoCo 默认 100 / 50 / 1e-8）。实测 50/25/1e-7
-# 可省约 3 个百分点的单核占用，同时保持 200 Hz 实时；接触精度需用实际策略验证。
+# Contact solver settings for the 6-robot scene (MuJoCo defaults 100 / 50 / 1e-8). Measured: 50/25/1e-7
+# saves about 3 percentage points of single-core usage while keeping 200 Hz real time; contact accuracy must be validated with the actual policy.
 SOLVER_ITERATIONS = "50"
 SOLVER_LS_ITERATIONS = "25"
 SOLVER_TOLERANCE = "1e-7"
 
-# 生成的 XML 到场景/网格的相对路径（相对于 xml/ 目录）。
+# Relative paths from the generated XML to the scene/meshes (relative to the xml/ directory).
 FIELD_XML_DIR = "../../Z01_std_football_player/xml/scene"
 FIELD_MESH_DIR = "../../Z01_std_football_player/meshes/"
 
-# 足球半径（与 soccer_field.xml 的 ball_geom size 一致）。
+# Ball radius (consistent with ball_geom size in soccer_field.xml).
 BALL_RADIUS = 0.11
 
-# 足球的初始位置：RoboCup 场景里球常显，必须放在场心而不是"藏"到地下。
-# football_player 的 soccer_field.xml 把球放在 z=-100（由足球模式显隐控制），
-# 这里内联场地时把它改到场心，从而不改动 football_player 的资产。
+# Initial ball position: in the RoboCup scene the ball is always visible, so it must be at the center spot instead of "hidden" underground.
+# football_player's soccer_field.xml puts the ball at z=-100 (visibility controlled by soccer mode);
+# here, when inlining the field, it is moved to the center spot so football_player's assets stay untouched.
 BALL_SPAWN = (0.0, 0.0, BALL_RADIUS)
-# 放置预览点（mocap body，平时不可见）：football_player 藏在 z=-100，会把模型的
-# 包围盒撑到 107m（stat.extent）。放到地面下方 1m 即可（球半径 0.05，视觉上被
-# 草坪遮住），包围盒回到场地量级；它带来的深度相机 frustum 变化由下面的
-# VIS_MAP_* 显式对齐回 football_player 的标定。
+# Placement preview point (mocap body, normally invisible): football_player hides it at z=-100, which stretches the model's
+# bounding box to 107m (stat.extent). Putting it 1m below the ground is enough (ball radius 0.05, visually hidden by
+# the grass), bringing the bounding box back to field scale; the resulting change in depth-camera frustum is explicitly aligned
+# back to football_player's calibration by the VIS_MAP_* constants below.
 PREVIEW_HIDDEN_Z = -1.0
 
-# 足球外观：FIFA TRIONDA Ball World Cup 2026（CC-BY-4.0，见资产目录 license.txt）。
-# MuJoCo 3.1.1 不支持 glTF，也没有法线/金属度贴图通道，所以球体先用
-# utils/gen_trionda_ball_obj.py 离线转成带 UV 的 ball.obj（半径归一化到
-# BALL_RADIUS），这里只给材质用 baseColor 贴图。
+# Ball appearance: FIFA TRIONDA Ball World Cup 2026 (CC-BY-4.0, see license.txt in the asset directory).
+# MuJoCo 3.1.1 does not support glTF and has no normal/metallic texture channels, so the ball is first converted offline
+# by utils/gen_trionda_ball_obj.py into a UV-mapped ball.obj (radius normalized to
+# BALL_RADIUS); here the material only gets the baseColor texture.
 BALL_ASSET_SUBDIR = "fifa_trionda_ball_world_cup_2026"
 BALL_ASSET_DIR = os.path.join(ASSETS_DIR, "Z01_std_robocup", "xml", BALL_ASSET_SUBDIR)
 BALL_OBJ = os.path.join(BALL_ASSET_DIR, "ball.obj")
@@ -88,33 +88,33 @@ BALL_VISUAL_MESH = "trionda_ball_mesh"
 BALL_VISUAL_MATERIAL = "trionda_ball_mat"
 BALL_VISUAL_TEXTURE = "trionda_ball_tex"
 
-# 资产在 XML 里的引用路径：贴图相对主 XML 目录（texturedir 默认空），网格相对
-# compiler meshdir（指向 football_player 的共享网格目录，需要跨回 robocup/xml）。
+# Reference paths of assets in the XML: textures are relative to the main XML directory (texturedir empty by default), meshes are relative
+# to compiler meshdir (which points to football_player's shared mesh directory, so it has to go back up to robocup/xml).
 MAIN_XML_DIR = os.path.dirname(DEFAULT_OUTPUT)
 FIELD_MESH_ABS = os.path.normpath(os.path.join(MAIN_XML_DIR, FIELD_MESH_DIR))
 BALL_TEXTURE_REL = os.path.relpath(BALL_TEXTURE, MAIN_XML_DIR).replace(os.sep, "/")
 BALL_MESH_REL = os.path.relpath(BALL_OBJ, FIELD_MESH_ABS).replace(os.sep, "/")
 
-# 引用型属性：它们的值是本机器人内部的 MuJoCo 对象名，必须与 name 同步加前缀。
-# mesh/material/texture/class/file/objtype 指向共享资产或类型，不能加前缀。
+# Reference attributes: their values are MuJoCo object names inside this robot and must be prefixed in sync with name.
+# mesh/material/texture/class/file/objtype point to shared assets or types and must not be prefixed.
 REF_ATTRS = ("joint", "joint1", "joint2", "site", "site1", "site2", "objname",
              "tendon", "tendon1", "tendon2", "body", "body1", "body2",
              "geom", "geom1", "geom2")
 
-# 6 台机器人的默认站位（XML 里的静态默认值；运行时由仿真节点按出生点规则重新随机）。
+# Default positions of the 6 robots (static defaults in the XML; at runtime the sim node re-randomizes them by the spawn rules).
 DEFAULT_SPAWNS = [
-    (1.5, 5.2, -1.5707963267948966),   # robot_01：+y 边线外，面向场内（-y）
+    (1.5, 5.2, -1.5707963267948966),   # robot_01: outside the +y sideline, facing into the field (-y)
     (3.5, 5.2, -1.5707963267948966),   # robot_02
     (5.5, 5.2, -1.5707963267948966),   # robot_03
-    (-1.5, -5.2, 1.5707963267948966),  # robot_04：-y 边线外，面向场内（+y）
+    (-1.5, -5.2, 1.5707963267948966),  # robot_04: outside the -y sideline, facing into the field (+y)
     (-3.5, -5.2, 1.5707963267948966),  # robot_05
     (-5.5, -5.2, 1.5707963267948966),  # robot_06
 ]
 BASE_Z = 0.9
 
-# 队伍配色：robot_01..03（+y 边线侧）为蓝队，robot_04..06（-y 边线侧）为红队。
-# 只给躯干网格（torso_link）套队伍材质，其余部件保持模板原有配色。
-# 材质统一定义在主 XML 的 <asset> 里，片段只引用其名字。
+# Team colors: robot_01..03 (+y sideline side) are the blue team, robot_04..06 (-y sideline side) the red team.
+# Only the torso mesh (torso_link) gets the team material; all other parts keep the template's original colors.
+# Materials are defined once in the main XML's <asset>; fragments only reference them by name.
 TEAM_OF_ROBOT = ("blue", "blue", "blue", "red", "red", "red")
 TEAM_COLORS = {
     "blue": "0.10 0.30 0.85 1",
@@ -122,14 +122,14 @@ TEAM_COLORS = {
 }
 TEAM_TORSO_MESH = "torso_link"
 
-# 深度相机 frustum 标定（与 sim_z01_std_football_player 对齐）。
+# Depth camera frustum calibration (aligned with sim_z01_std_football_player).
 #
-# MuJoCo 的深度相机远近平面 = vis.map.znear/zfar * stat.extent，而 stat.extent 是
-# 模型包围盒尺寸：football_player 把足球"藏"在 z=-100，extent=107.112，得到
-# near=1.0711m / far=5355.6m；本模型球在场心、预览点只藏到地面下 1m，extent=23.000，
-# 默认乘子会让深度图数值整体缩小 ~4.65 倍（实测深度值中位数 812 vs 3734），
-# 导致在该仿真下训练的深度策略不能直接复用。
-# 因此按 extent 比例换算乘子，使两者的实际远近平面完全一致。
+# MuJoCo's depth camera near/far planes = vis.map.znear/zfar * stat.extent, and stat.extent is the
+# model bounding-box size: football_player "hides" the ball at z=-100, extent=107.112, giving
+# near=1.0711m / far=5355.6m; in this model the ball is at the center spot and the preview point is only 1m underground, extent=23.000,
+# so the default multipliers would shrink the depth image values by ~4.65x overall (measured median depth 812 vs 3734),
+# meaning depth policies trained in that simulation could not be reused directly.
+# Therefore the multipliers are scaled by the extent ratio so the actual near/far planes of both match exactly.
 FOOTBALL_EXTENT = 107.112
 FOOTBALL_ZNEAR = 0.01
 FOOTBALL_ZFAR = 50.0
@@ -139,10 +139,10 @@ VIS_MAP_ZFAR = FOOTBALL_ZFAR * FOOTBALL_EXTENT / ROBOCUP_EXTENT     # ≈232.847
 
 
 def prefix_names(elem, prefix):
-  """给子树内所有 name 属性与引用属性加前缀（原地修改）。
+  """Prefix all name attributes and reference attributes in the subtree (in place).
 
-  模板里的注释在 ET.parse（未开启 insert_comments）时已被丢弃，因此不会
-  跟着机器人复制 6 份。
+  Comments in the template were already dropped by ET.parse (insert_comments not enabled), so they are not
+  copied 6 times along with the robot.
   """
   if "name" in elem.attrib:
     elem.attrib["name"] = prefix + elem.attrib["name"]
@@ -158,9 +158,9 @@ def team_material_name(team):
 
 
 def apply_team_colors(body, team):
-  """只把躯干网格 geom 的硬编码灰色 rgba 换成队伍材质（原地修改）。
+  """Replace only the hard-coded gray rgba of the torso mesh geom with the team material (in place).
 
-  其余 geom（四肢、头部、碰撞体、透明辅助体）全部保持模板原配色。
+  All other geoms (limbs, head, collision bodies, transparent helpers) keep the template's original colors.
   """
   for geom in body.iter("geom"):
     if geom.get("mesh") != TEAM_TORSO_MESH:
@@ -170,26 +170,26 @@ def apply_team_colors(body, team):
 
 
 def copy_robot_body(template_body, index, spawn):
-  """复制一台机器人的 body 子树：加前缀 + 套队伍配色 + 写入默认站位。"""
+  """Copy one robot's body subtree: add prefix + apply team colors + write the default position."""
   body = ET.fromstring(ET.tostring(template_body, encoding="unicode"))
   prefix_names(body, "robot_%02d_" % index)
   apply_team_colors(body, TEAM_OF_ROBOT[index - 1])
   x, y, yaw = spawn
   body.set("pos", "%.4f %.4f %.4f" % (x, y, BASE_Z))
-  # compiler angle="radian"，所以 euler 用弧度。
+  # compiler angle="radian", so euler is in radians.
   body.set("euler", "0 0 %.10f" % yaw)
   return body
 
 
 def prefix_block(block, prefix):
-  """复制 actuator/sensor/tendon/equality 块并加前缀。"""
+  """Copy the actuator/sensor/tendon/equality blocks and add prefixes."""
   clone = ET.fromstring(ET.tostring(block, encoding="unicode"))
   prefix_names(clone, prefix)
   return clone
 
 
 def indent(elem, level=0):
-  """把 ElementTree 结果格式化（等价于 ET.indent，但兼容更老的 python）。"""
+  """Pretty-format the ElementTree result (equivalent to ET.indent, but compatible with older python)."""
   pad = "\n" + "  " * level
   if len(elem):
     if not elem.text or not elem.text.strip():
@@ -205,11 +205,11 @@ def indent(elem, level=0):
 
 
 def add_ball_visual(ball_body):
-  """给足球 body 加 FIFA Trionda 视觉网格，并隐藏原来的解析碰撞球。
+  """Add the FIFA Trionda visual mesh to the ball body and hide the original analytic collision sphere.
 
-  碰撞必须继续用 sphere：mesh 碰撞走凸包，面数高且滚动手感会变。碰撞球放到
-  geom group 3（MuJoCo 默认隐藏 group 3~5，查看器与深度相机一致），视觉网格
-  留在默认的 group 0；density=0 保证它不改变球的 0.4kg 质量与惯量。
+  Collision must keep using a sphere: mesh collision uses the convex hull, which has many faces and changes the rolling feel. The collision sphere goes into
+  geom group 3 (MuJoCo hides groups 3~5 by default, consistent for the viewer and depth cameras); the visual mesh
+  stays in the default group 0; density=0 ensures it does not change the ball's 0.4kg mass and inertia.
   """
   collision = None
   for geom in ball_body.findall("geom"):
@@ -231,9 +231,9 @@ def add_ball_visual(ball_body):
 
 
 def field_worldbody_elements(field_path):
-  """读取球场场景的 worldbody 片段，并把足球放到场心（常显场景）。"""
+  """Read the field scene's worldbody fragment and move the ball to the center spot (always-visible scene)."""
   field_root = ET.parse(field_path).getroot()
-  # 片段文件本身就是 <worldbody> 根标签（无 <mujoco> 包装）。
+  # The fragment file itself has <worldbody> as its root tag (no <mujoco> wrapper).
   worldbody = field_root if field_root.tag == "worldbody" else field_root.find("worldbody")
   if worldbody is None:
     raise SystemExit("球场片段缺少 <worldbody>: %s" % field_path)
@@ -256,7 +256,7 @@ def field_worldbody_elements(field_path):
 
 
 def _extract_template_parts(template_path):
-  """从单机模板里取出共享件（asset/default/光源/地面）与机器人本体、actuator/sensor 等。"""
+  """Extract the shared parts (asset/default/lights/ground) and the robot body, actuator/sensor etc. from the single-robot template."""
   template_root = ET.parse(template_path).getroot()
   worldbody = template_root.find("worldbody")
   if worldbody is None:
@@ -293,12 +293,12 @@ def _extract_template_parts(template_path):
 
 
 def build_robot_model(parts, index, spawn):
-  """生成一台机器人的**完整子模型**（根标签 <mujoco>），供主 XML 用 <include> 引入。
+  """Generate a **complete sub-model** for one robot (root tag <mujoco>), pulled into the main XML via <include>.
 
-  为什么是完整子模型而不是 body 片段：MuJoCo 的 <include> 是把片段的子元素合并到
-  include 所在的位置，只有根为 <mujoco> 的片段才能让 worldbody / actuator /
-  sensor / tendon / equality 各自归位（3.1.1 实测支持：body 落在 worldbody 前段、
-  执行器与传感器按 include 顺序合并，qpos 顺序 = 文档顺序）。
+  Why a complete sub-model instead of a body fragment: MuJoCo's <include> merges the fragment's child elements into
+  the include location, and only a fragment rooted at <mujoco> lets worldbody / actuator /
+  sensor / tendon / equality each land in their proper place (verified in 3.1.1: bodies land at the front of worldbody,
+  actuators and sensors merge in include order, qpos order = document order).
   """
   prefix = "robot_%02d_" % (index + 1)
   root = ET.Element("mujoco", {"model": "robot_%02d" % (index + 1)})
@@ -309,14 +309,14 @@ def build_robot_model(parts, index, spawn):
   world = ET.SubElement(root, "worldbody")
   world.append(copy_robot_body(parts["robot_body"], index + 1, spawn))
 
-  # actuator/sensor：模板里是"容器"标签，逐个复制其子元素并加前缀。
+  # actuator/sensor: in the template these are "container" tags; copy their children one by one and add prefixes.
   actuators = ET.SubElement(root, "actuator")
   for child in list(parts["actuator"]):
     actuators.append(prefix_block(child, prefix))
   sensors = ET.SubElement(root, "sensor")
   for child in list(parts["sensor"]):
     sensors.append(prefix_block(child, prefix))
-  # tendon/equality 同理：容器只保留一层，避免 <equality><equality> 这类嵌套。
+  # Same for tendon/equality: keep only one container level, to avoid nesting like <equality><equality>.
   tendons = ET.SubElement(root, "tendon")
   for block in parts["tendon_blocks"]:
     for child in list(block):
@@ -331,9 +331,9 @@ def build_robot_model(parts, index, spawn):
 
 
 def build_main(parts, field_path, robot_count, njmax, nconmax):
-  """生成主 XML：只留全局设置 + 6 台机器人的 <include> + 共享场地/光源/足球。
+  """Generate the main XML: keep only global settings + the 6 robots' <include> + shared field/lights/ball.
 
-  机器人本体在 robots/robot_0X.xml（生成物），主文件不再包含 6 段重复描述。
+  The robot bodies live in robots/robot_0X.xml (generated); the main file no longer contains 6 duplicated descriptions.
   """
   root = ET.Element("mujoco", {"model": "Z01_std_robocup"})
   root.append(ET.Comment(
@@ -342,8 +342,8 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
       "唯一真源是 Z01_std_parallel_ankle/xml/Z01_std_parallel_ankle.xml"))
 
   ET.SubElement(root, "compiler", {"angle": "radian", "meshdir": FIELD_MESH_DIR})
-  # 6 机场景使用 2.5 ms + 50/25/1e-7 求解器设置（见上方常量说明）；
-  # 机器人片段不携带 option，避免重复定义。
+  # The 6-robot scene uses 2.5 ms + 50/25/1e-7 solver settings (see the constant notes above);
+  # robot fragments carry no option, to avoid duplicate definitions.
   ET.SubElement(root, "option", {
       "timestep": SIM_TIMESTEP,
       "iterations": SOLVER_ITERATIONS,
@@ -351,7 +351,7 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
       "tolerance": SOLVER_TOLERANCE,
   })
   ET.SubElement(root, "size", {"njmax": str(njmax), "nconmax": str(nconmax)})
-  # 深度相机 frustum 与 football_player 对齐（见文件头 VIS_MAP_* 的说明）。
+  # Depth camera frustum aligned with football_player (see the VIS_MAP_* notes in the file header).
   visual = ET.SubElement(root, "visual")
   ET.SubElement(visual, "map", {"znear": "%.6f" % VIS_MAP_ZNEAR,
                                 "zfar": "%.6f" % VIS_MAP_ZFAR})
@@ -359,12 +359,12 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
   default_clone = ET.fromstring(ET.tostring(parts["default"], encoding="unicode"))
   root.append(default_clone)
 
-  # 共享资产（网格/纹理/材质）只写一份；球场资源用 <include> 引入。
+  # Shared assets (meshes/textures/materials) are written only once; field resources are pulled in via <include>.
   asset_block = ET.Element("asset")
   for child in list(parts["asset"]):
     asset_block.append(ET.fromstring(ET.tostring(child, encoding="unicode")))
   asset_block.append(ET.Element("include", {"file": "%s/soccer_field_assets.xml" % FIELD_XML_DIR}))
-  # 足球外观（FIFA Trionda）：贴图/材质/带 UV 网格；引用路径见 BALL_*_REL。
+  # Ball appearance (FIFA Trionda): texture/material/UV-mapped mesh; see BALL_*_REL for reference paths.
   ET.SubElement(asset_block, "texture", {
       "name": BALL_VISUAL_TEXTURE, "type": "2d", "file": BALL_TEXTURE_REL})
   ET.SubElement(asset_block, "material", {
@@ -372,20 +372,20 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
       "specular": "0.5", "shininess": "0.7", "reflectance": "0.1"})
   ET.SubElement(asset_block, "mesh", {
       "name": BALL_VISUAL_MESH, "file": BALL_MESH_REL})
-  # 队伍配色材质：供 robots/robot_0X.xml 的躯干 geom 引用。
+  # Team color materials: referenced by the torso geoms in robots/robot_0X.xml.
   for team, rgba in TEAM_COLORS.items():
     ET.SubElement(asset_block, "material",
                   {"name": team_material_name(team), "rgba": rgba})
   root.append(asset_block)
 
-  # 6 台机器人：每台一个完整子模型片段。include 必须排在主文件自己的 <worldbody>
-  # 之前，这样 6 台基座的 free joint 才会连续占据 qpos 前段（球场/足球在最后）。
+  # 6 robots: one complete sub-model fragment each. The includes must come before the main file's own <worldbody>
+  # so the 6 bases' free joints occupy the front of qpos contiguously (field/ball at the end).
   for index in range(robot_count):
     root.append(ET.Element("include",
                            {"file": "%s/robot_%02d.xml" % (ROBOTS_SUBDIR, index + 1)}))
 
-  # 共享地面/光源 + 球场（内联：唯一需要改的是足球初始位置，内联后不必动
-  # football_player 的球场资产）。
+  # Shared ground/lights + field (inlined: the only thing that needs changing is the ball's initial position; inlining avoids touching
+  # football_player's field assets).
   world = ET.Element("worldbody")
   for child in parts["shared_worldbody"]:
     world.append(ET.fromstring(ET.tostring(child, encoding="unicode")))
@@ -393,8 +393,8 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
     world.append(element)
   root.append(world)
 
-  # 自碰撞排除：模板里的 <contact><exclude .../></contact> 逐台复制并加 body 前缀，
-  # 保证相邻连杆（肩/髋/腕等）不会自碰撞。
+  # Self-collision exclusion: the template's <contact><exclude .../></contact> is copied per robot with body prefixes,
+  # so adjacent links (shoulder/hip/wrist etc.) do not self-collide.
   contact_blocks = parts.get("contact_blocks") or []
   if contact_blocks:
     contact = ET.Element("contact")
@@ -410,7 +410,7 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
 
 
 def build(template_path, field_path, robot_count, njmax, nconmax, spawns):
-  """返回 (主模型 tree, {片段路径: tree})。"""
+  """Return (main model tree, {fragment path: tree})."""
   parts = _extract_template_parts(template_path)
   main_tree = build_main(parts, field_path, robot_count, njmax, nconmax)
   output_dir = os.path.dirname(DEFAULT_OUTPUT)
@@ -430,10 +430,10 @@ def write_xml(tree, output_path):
 
 
 def expand_includes(path, base=None, seen=None):
-  """把 <include file="..."/> 就地展开。
+  """Expand <include file="..."/> in place.
 
-  include 路径按主文件目录解析（与 MuJoCo/header_generator 一致）：被 include
-  的片段若再 include 别的文件，也仍然相对主文件，而不是相对片段自己。
+  Include paths are resolved against the main file's directory (consistent with MuJoCo/header_generator): if an included
+  fragment includes other files, those are still relative to the main file, not to the fragment itself.
   """
   seen = set() if seen is None else seen
   base = os.path.dirname(os.path.abspath(path)) if base is None else base
@@ -446,8 +446,8 @@ def expand_includes(path, base=None, seen=None):
     if fragment not in seen:
       seen.add(fragment)
       sub = expand_includes(fragment, base, seen)
-      # 片段可能是"完整子模型"（根 <mujoco>）：展开后剥掉包装，让校验看到的
-      # 等价于 MuJoCo 的段合并结果（worldbody/actuator/... 各归其位）。
+      # A fragment may be a "complete sub-model" (root <mujoco>): strip the wrapper after expanding, so what the validation sees
+      # is equivalent to MuJoCo's section-merge result (worldbody/actuator/... each in its place).
       sub = re.sub(r'^\s*<\?xml[^>]*\?>', '', sub)
       sub = re.sub(r'<mujoco\b[^>]*>', '', sub, count=1)
       sub = re.sub(r'</mujoco>\s*$', '', sub)
@@ -458,7 +458,7 @@ def expand_includes(path, base=None, seen=None):
 
 
 def collect_names(root):
-  """收集所有具名对象，按类型返回 {type: [names]}（用于重名校验）。"""
+  """Collect all named objects, returned by type as {type: [names]} (used for duplicate-name validation)."""
   per_type = {}
   for elem in root.iter():
     if elem.tag is ET.Comment:
@@ -466,15 +466,15 @@ def collect_names(root):
     name = elem.get("name")
     if not name:
       continue
-    # body 里的 mesh/texture/material 是共享资产，也一并参与重名校验。
+    # mesh/texture/material inside bodies are shared assets and also take part in the duplicate-name check.
     per_type.setdefault(elem.tag, []).append(name)
   return per_type
 
 
 def check(output_path):
-  """校验产物：include 展开后无重名、打印模型规模与各 free joint 地址。"""
+  """Validate the output: no duplicate names after include expansion; print the model size and each free joint's address."""
   text = expand_includes(output_path)
-  # 展开后 <include> 已被替换，直接解析整份 XML。
+  # After expansion the <include>s have been replaced, so parse the whole XML directly.
   text = re.sub(r'^\s*<\?xml[^>]*\?>', '', text)
   root = ET.fromstring(text)
 
@@ -485,14 +485,14 @@ def check(output_path):
     if duplicates:
       problems.append("%s 重名: %s" % (tag, duplicates[:5]))
 
-  # 关节规模与 free joint 地址（qpos/dof 是全局偏移，不能假设从 0 开始）。
+  # Joint counts and free joint addresses (qpos/dof are global offsets; do not assume they start at 0).
   dof_width = {"free": 7, "ball": 4, "slide": 1, "hinge": 1}
   qpos, dof = 0, 0
   free_joints = []
   bodies_with_free = []
 
-  # 片段展开后文档里会有多个 <worldbody>（每个机器人子模型各带一层），因此直接
-  # 遍历所有 body，只统计挂在它自己下面的关节（不会重复计入嵌套 body 的内容）。
+  # After expanding fragments the document contains multiple <worldbody> (one per robot sub-model), so
+  # iterate over all bodies directly and count only the joints hanging directly under each (nested bodies are not counted twice).
   for body in root.iter("body"):
     for child in body:
       if child.tag == "joint":
@@ -523,7 +523,7 @@ def check(output_path):
            len(per_type.get("geom", [])), len(per_type.get("site", [])),
            len(per_type.get("camera", [])), len(per_type.get("motor", [])),
            len(per_type.get("spatial", [])),
-           # <equality> 的成员是 <tendon> 元素（在 per_type 里按 tag 归到 tendon）。
+           # The members of <equality> are <tendon> elements (grouped under tendon by tag in per_type).
            len(per_type.get("tendon", [])),
            sum(len(per_type.get(tag, [])) for tag in sensor_tags)))
 
@@ -531,7 +531,7 @@ def check(output_path):
     print("   [FAIL] " + "; ".join(problems))
     return 1
 
-  # 有 python mujoco 时再做一次真实加载校验（版本可能高于运行时，只作自洽性检查）。
+  # When python mujoco is available, also do a real load check (its version may be newer than the runtime; only a self-consistency check).
   try:
     import mujoco  # noqa: PLC0415
   except ImportError:

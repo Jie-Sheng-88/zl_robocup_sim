@@ -1,4 +1,4 @@
-# 当前系统全部活动故障的快照。
+# Snapshot of all currently active faults in the system.
 
 std_msgs/Header header
 FaultInfo[] faults

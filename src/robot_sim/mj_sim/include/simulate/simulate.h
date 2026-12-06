@@ -78,8 +78,8 @@ class Simulate {
   // load mjb or xml model that has been requested by load()
   void LoadOnRenderThread();
 
-  // 无窗口模式加载：只重建物理/历史缓冲，不创建场景、GL 上下文或 UI。
-  // 由物理线程（主线程）调用，禁止与 LoadOnRenderThread 同时使用。
+  // Windowless load: only rebuild physics/history buffers; no scene, GL context or UI is created.
+  // Called by the physics thread (main thread); must not be used together with LoadOnRenderThread.
   void LoadHeadless(mjModel* m, mjData* d, const char* displayed_filename);
 
   // render the ui to the window
@@ -167,15 +167,15 @@ class Simulate {
   int frames_ = 0;
   std::chrono::time_point<Clock> last_fps_update_;
   double fps_ = 0;
-  double ui_fps_limit_ = 0;  // ZL_ROBOT_UI_FPS>0 时的软件限帧（帧/秒），0=不限
-  bool fps_log_ = false;     // ZL_ROBOT_UI_FPS_LOG=1 时把帧率周期写日志（[mj_sim][ui] fps=...）
+  double ui_fps_limit_ = 0;  // software frame limit (frames/second) when ZL_ROBOT_UI_FPS>0; 0 = unlimited
+  bool fps_log_ = false;     // when ZL_ROBOT_UI_FPS_LOG=1, periodically log the frame rate ([mj_sim][ui] fps=...)
 
   // options
-  // 这些量由 MujocoSimBase::ApplyStartupOptions() 从 ROS 参数（viewer.* 分组）写入，
-  // 必须在 RenderLoop() 之前设置：spacing/color/font/vsync 由 RenderLoop 启动时读入。
+  // These are written by MujocoSimBase::ApplyStartupOptions() from ROS parameters (viewer.* group),
+  // and must be set before RenderLoop(): spacing/color/font/vsync are read in when RenderLoop starts.
   int spacing = 0;
   int color = 0;
-  // 字体档位 0..5（50%..300%）；<0 = 由 ComputeFontScale 按屏幕 DPI 自动推断。
+  // Font scale 0..5 (50%..300%); <0 = inferred automatically from screen DPI by ComputeFontScale.
   int font = -1;
   int ui0_enable = 0;
   int ui1_enable = 0;
@@ -316,36 +316,36 @@ class Simulate {
   int mesh_upload_ = -1;
   int hfield_upload_ = -1;
 
-  // ---- 深度相机（多槽位）----
-  // 单机器人仿真只需要 1 路深度相机，多机器人仿真（sim_z01_std_robocup）
-  // 需要同时驱动多路。这里用固定数量的槽位统一承载，槽位 0 即原单相机行为。
+  // ---- Depth cameras (multiple slots) ----
+  // Single-robot simulation only needs 1 depth camera, while multi-robot simulation (sim_z01_std_robocup)
+  // needs to drive several at once. A fixed number of slots carries them uniformly; slot 0 is the original single-camera behavior.
   //
-  // 线程约定（务必遵守，否则会死锁或读到撕裂的像素）：
-  //   - 物理线程：RequestDepthCamera() 置请求位（持 sim_->mtx），
-  //     TryTakeDepthFrame() 取帧；持 sim_->mtx 时 timeout 必须为 0。
-  //   - 渲染线程分两段（同一线程）：
-  //       BuildDepthCamScenes()     持 sim_->mtx，把 m_/d_ 快照到各槽位 mjvScene；
-  //       RasterizeDepthCamFrames() 锁外栅格化/回读，只访问槽位场景与快照标量。
-  // 像素缓冲只能经 TryTakeDepthFrame() 在 slot.mtx 保护下读取。
-  // 锁序只允许 sim_->mtx -> slot.mtx；Raster 只取 slot.mtx，绝不能再取 sim_->mtx。
+  // Threading convention (must be followed, otherwise deadlocks or torn pixels):
+  //   - Physics thread: RequestDepthCamera() sets the request bit (holding sim_->mtx),
+  //     TryTakeDepthFrame() fetches frames; timeout must be 0 while holding sim_->mtx.
+  //   - Render thread, in two stages (same thread):
+  //       BuildDepthCamScenes()     holds sim_->mtx, snapshots m_/d_ into each slot's mjvScene;
+  //       RasterizeDepthCamFrames() rasterizes/reads back outside the lock, only accessing slot scenes and snapshotted scalars.
+  // Pixel buffers may only be read via TryTakeDepthFrame() under slot.mtx protection.
+  // The only allowed lock order is sim_->mtx -> slot.mtx; Raster only takes slot.mtx and must never take sim_->mtx.
   static constexpr int kMaxDepthCameras = 8;
 
   struct DepthCameraSlot {
-    std::atomic_int request{0};  // 请求一帧：物理线程置 1，渲染线程写完后清 0
-    int cam_index{-1};           // MuJoCo 相机 id；-1 = 该槽位未配置
+    std::atomic_int request{0};  // request a frame: physics thread sets 1, render thread clears to 0 after writing
+    int cam_index{-1};           // MuJoCo camera id; -1 = slot not configured
     int width{0};
     int height{0};
-    std::vector<unsigned char> rgb;  // 渲染线程写、物理线程拷贝，受 mtx 保护
+    std::vector<unsigned char> rgb;  // written by the render thread, copied by the physics thread, protected by mtx
     std::vector<float> depth;
-    double stamp_sec{0.0};   // 本帧场景快照时刻（system clock 秒，受 mtx 保护）
-    unsigned int frame{0};  // 已完成帧计数（受 mtx 保护），用于判断是否是新帧
+    double stamp_sec{0.0};   // scene snapshot time of this frame (system clock seconds, protected by mtx)
+    unsigned int frame{0};  // completed frame count (protected by mtx), used to tell whether a frame is new
     std::mutex mtx;
     std::condition_variable cv;
-    mjvScene scn{};  // 该槽位的专用场景
+    mjvScene scn{};  // dedicated scene of this slot
     bool scn_initialized{false};
 
-    // 仅渲染线程访问的交接快照：BuildDepthCamScenes() 持 sim_->mtx 写入，
-    // RasterizeDepthCamFrames() 在锁外消费，保证 Raster 完全不触碰 m_/d_。
+    // Handoff snapshot accessed only by the render thread: written by BuildDepthCamScenes() while holding sim_->mtx,
+    // consumed by RasterizeDepthCamFrames() outside the lock, so Raster never touches m_/d_.
     bool pending{false};
     bool pending_readback{false};
     int pending_width{0};
@@ -355,20 +355,20 @@ class Simulate {
     float pending_far_plane{0.0f};
   };
 
-  // 配置一个槽位。返回 false 表示槽位号或相机 id 非法。
+  // Configure a slot. Returns false if the slot number or camera id is invalid.
   bool ConfigureDepthCamera(int slot, int cam_index, int width, int height);
-  // 参与渲染的槽位数（默认 1，与旧单相机行为一致）。
+  // Number of slots that take part in rendering (default 1, consistent with the old single-camera behavior).
   void SetDepthCameraCount(int count);
   int GetDepthCameraCount() const;
-  // 常驻预览（画在窗口角落）用哪个槽位；-1 = 不画预览。
+  // Which slot is used for the permanent preview (drawn in the window corner); -1 = no preview.
   void SetDepthPreviewSlot(int slot);
-  // 物理线程：请求槽位渲染一帧（非阻塞）。
+  // Physics thread: request one frame rendered for the slot (non-blocking).
   void RequestDepthCamera(int slot);
-  // 物理线程：等待并取回比 last_frame 更新的一帧。超时返回 false，out 参数
-  // 保持原样（调用方可沿用上一次的缓冲）。成功时 last_frame 更新为已取帧号，
-  // stamp_sec 更新为该帧的场景快照时刻（system clock 秒），供发布端打内容时间戳。
-  // 注意：调用方持 sim_->mtx 时 timeout 必须为 0；正数超时会让物理线程持锁睡到
-  // 超时，而渲染线程构建深度场景同样需要 sim_->mtx，会把相机链路拖成"永远超时"。
+  // Physics thread: wait for and fetch a frame newer than last_frame. Returns false on timeout, leaving the out parameters
+  // unchanged (the caller can reuse the previous buffer). On success last_frame is updated to the fetched frame number,
+  // and stamp_sec to that frame's scene snapshot time (system clock seconds), for the publisher to stamp the content time.
+  // Note: timeout must be 0 when the caller holds sim_->mtx; a positive timeout makes the physics thread sleep holding the lock until
+  // the timeout, while the render thread also needs sim_->mtx to build the depth scene, dragging the camera chain into "always timing out".
   bool TryTakeDepthFrame(int slot, unsigned int& last_frame,
                          std::chrono::microseconds timeout,
                          std::vector<unsigned char>& rgb, std::vector<float>& depth,
@@ -378,12 +378,12 @@ class Simulate {
   std::array<DepthCameraSlot, kMaxDepthCameras> depth_cams_;
   std::atomic_int depthcam_count{1};
   int depthcam_preview_slot{0};
-  // 渲染线程、持 sim_->mtx：把 m_/d_ 快照到需要服务的槽位场景。
+  // Render thread, holding sim_->mtx: snapshot m_/d_ into the slot scenes that need to be served.
   void BuildDepthCamScenes();
-  // 渲染线程、锁外：栅格化已构建的槽位场景，并按需回读像素。
+  // Render thread, outside the lock: rasterize the built slot scenes and read back pixels as needed.
   void RasterizeDepthCamFrames(const mjrRect& rect);
-  // 槽位在窗口中的绘制区域（单槽位保持历史位置，多槽位左上角平铺）。
-  // 宽高使用 Build 阶段的快照，避免读取正在被 ConfigureDepthCamera 修改的字段。
+  // Drawing area of a slot in the window (a single slot keeps the historical position; multiple slots are tiled at the top-left).
+  // Width/height use the snapshot from the Build stage, to avoid reading fields being modified by ConfigureDepthCamera.
   mjrRect DepthCameraViewport(int slot, int width, int height, const mjrRect& rect) const;
 };
 }  // namespace mujoco

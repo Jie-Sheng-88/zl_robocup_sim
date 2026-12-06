@@ -1,7 +1,7 @@
-# 目标 RL 模型名称，必须是已加载或可由 rl_manager 识别的模型。
+# Target RL model name; must be a model that is loaded or recognizable by rl_manager.
 string model_name
 ---
-# 是否成功接受模型切换请求。
+# Whether the model switch request was accepted.
 bool success
-# 成功或失败的说明。
+# Description of success or failure.
 string message

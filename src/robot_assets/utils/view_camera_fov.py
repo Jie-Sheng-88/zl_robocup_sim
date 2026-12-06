@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""MuJoCo 相机视场（FOV）查看工具。
+"""MuJoCo camera field of view (FOV) viewer tool.
 
-在 MuJoCo 查看器中打开模型并启用 `mjVIS_CAMERA`，即可从外部看到相机视锥；
-加 `--through` 可直接切换到该相机的第一人称视角（相当于看相机实际画面）。
-终端会同时打印相机的世界位姿、前向/上向、水平/垂直 FOV 以及 1 m 处视锥角点，
-方便核对装配位置是否正确。
+Opens the model in the MuJoCo viewer with `mjVIS_CAMERA` enabled, so the camera frustum can be seen from outside;
+add `--through` to switch directly to that camera's first-person view (equivalent to seeing the camera's actual image).
+The terminal also prints the camera's world pose, forward/up vectors, horizontal/vertical FOV and the frustum corner points at 1 m,
+making it easy to check whether the mounting position is correct.
 
-用法：
-    python3 utils/view_camera_fov.py <模型.xml>
-    python3 utils/view_camera_fov.py <模型.xml> --cam depth_cam --through
-    python3 utils/view_camera_fov.py <模型.xml> --info-only     # 只打印参数，不开窗口
+Usage:
+    python3 utils/view_camera_fov.py <model.xml>
+    python3 utils/view_camera_fov.py <model.xml> --cam depth_cam --through
+    python3 utils/view_camera_fov.py <model.xml> --info-only     # only print parameters, no window
 
-说明：
-- 模型默认位姿为 XML 中的初始状态（qpos0）；如需其它位姿，可在查看器中暂停后查看。
-- 视锥由 MuJoCo 查看器的 mjVIS_CAMERA 标志绘制，不会写回 XML。
+Notes:
+- The model's default pose is the initial state in the XML (qpos0); for other poses, pause in the viewer and inspect.
+- The frustum is drawn by the MuJoCo viewer's mjVIS_CAMERA flag and is not written back to the XML.
 """
 import argparse
 import math
@@ -25,10 +25,10 @@ import numpy as np
 
 
 def cam_fovs(model, i):
-    """返回 (垂直 FOV, 水平 FOV)，单位度。"""
+    """Return (vertical FOV, horizontal FOV), in degrees."""
     fovy = float(model.cam_fovy[i])
     w, h = model.cam_resolution[i]
-    if w <= 0 or h <= 0:          # 未声明分辨率时按 4:3 估算水平视场
+    if w <= 0 or h <= 0:          # when no resolution is declared, estimate the horizontal FOV assuming 4:3
         w, h = 4, 3
     fovx = 2.0 * math.degrees(math.atan(math.tan(math.radians(fovy / 2.0)) * w / h))
     return fovy, fovx
@@ -62,9 +62,9 @@ def main():
         name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_CAMERA, i)
         body = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, model.cam_bodyid[i])
         pos = np.array(data.cam_xpos[i])
-        R = data.cam_xmat[i].reshape(3, 3)      # 列向量 = 相机 x/y/z 轴
+        R = data.cam_xmat[i].reshape(3, 3)      # column vectors = camera x/y/z axes
         right, up, back = R[:, 0], R[:, 1], R[:, 2]
-        fwd = -back                              # MuJoCo 相机沿 -z 观察
+        fwd = -back                              # MuJoCo cameras look along -z
         fovy, fovx = cam_fovs(model, i)
         w, h = model.cam_resolution[i]
 

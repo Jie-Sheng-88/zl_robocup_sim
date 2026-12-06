@@ -1,9 +1,9 @@
-# Encos 低频维护命令：按关节名把配置中的电机 ID 修改为 new_motor_id。
+# Encos low-frequency maintenance command: change the configured motor ID of a joint (by name) to new_motor_id.
 string joint_name
 uint16 new_motor_id
 float32 timeout_sec
 ---
-# motor_id 为反馈中解析到的电机 ID；new_motor_id 回传本次请求的新 ID。
+# motor_id is the motor ID parsed from the feedback; new_motor_id echoes the new ID from this request.
 bool success
 string message
 uint16 motor_id

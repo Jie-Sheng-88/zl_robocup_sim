@@ -1,12 +1,12 @@
-# 当前运行平台可用的 RL 模型能力清单。
-# robot_rl_manager 在启动完成和清单变化时发布。
+# List of RL model capabilities available on the current runtime platform.
+# Published by robot_rl_manager on startup completion and whenever the list changes.
 
-# 标准消息头；stamp 为清单生成时间。
+# Standard header; stamp is the list generation time.
 std_msgs/Header header
 
-# 当前节点实际用于 artifact 选择的系统架构，例如 x86_64、aarch64。
+# System architecture the node actually uses for artifact selection, e.g. x86_64, aarch64.
 string runtime_platform
-# 启动时要求加载的默认模型名称。
+# Default model name requested to be loaded at startup.
 string default_model_name
-# 当前平台实际注册成功的模型列表。
+# Models actually registered successfully on the current platform.
 RlModelInfo[] models
