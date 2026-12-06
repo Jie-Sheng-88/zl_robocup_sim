@@ -1,9 +1,8 @@
 # YOLO perception for robocup_sim (`--ball-source yolo`).
 #
-# The default weights are tracked with Git LFS in this directory
-# (`sim_data_det_0126.onnx`); pull them with `git lfs pull`.  Point `model_path`
-# at another ONNX detector or pass `--yolo-model PATH` to override.  A relative
-# path is resolved next to this file.
+# The default weights ship in this directory (`sim_data_det_0126.onnx`).
+# Point `model_path` at another ONNX detector or pass `--yolo-model PATH` to
+# override.  A relative path is resolved next to this file.
 model_path: "sim_data_det_0126.onnx"
 confidence: 0.3
 nms: 0.45

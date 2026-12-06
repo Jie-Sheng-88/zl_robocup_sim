@@ -6,7 +6,7 @@ relay's GT ``perception/ball`` and ``perception/target_point`` (the relay skips
 them when ``perception_source:=yolo``) and optionally publishes the detected
 opponents on ``/<robot>/perception/obstacles`` in the camera optical frame.
 
-The default weights ship with the repo via Git LFS
+The default weights ship with the repo
 (``configs/perception/sim_data_det_0126.onnx``); ``model_path`` in
 ``configs/perception/yolo.yaml`` or ``--model`` can point at another ONNX
 detector.  The vendor sim detector has Ball/Goalpost/Person/Opponent/...
@@ -125,7 +125,7 @@ class PerceptionNode(Node):
         self.robot = args.robot
         model_path = args.model or cfg.get("model_path") or ""
         if model_path and not Path(model_path).is_absolute():
-            # Relative model_path (the LFS-tracked default) is resolved next to the config.
+            # Relative model_path (the bundled default) is resolved next to the config.
             model_path = str((Path(args.config).resolve().parent / model_path).resolve())
         if not model_path:
             raise RuntimeError("yolo model path is empty: set model_path in the config or pass --model")

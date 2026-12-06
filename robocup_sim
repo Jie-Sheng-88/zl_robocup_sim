@@ -801,7 +801,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--ball-source", default="gt", choices=["gt", "yolo"],
                     help="gt = relay ground truth；yolo = 头部相机 YOLO 检测球/对手")
     up.add_argument("--yolo-model", default=None,
-                    help="覆盖 yolo-config 的 model_path（默认用仓库内 LFS 权重）")
+                    help="覆盖 yolo-config 的 model_path（默认用仓库内权重）")
     up.add_argument("--yolo-config", default=None,
                     help="YOLO 配置（默认 configs/perception/yolo.yaml）")
     up.add_argument("--no-boundary", action="store_true",

@@ -132,14 +132,14 @@ cd robocup_sim
 
 ## YOLO 感知（可选）
 
-`--ball-source yolo` 让仿真的球（以及同一模型的对手）来自头部相机检测，而不是中继真值。默认权重 `configs/perception/sim_data_det_0126.onnx` 用 Git LFS 保存（首次 `git lfs pull`）；也可在 `configs/perception/yolo.yaml` 改 `model_path` 或用 `--yolo-model` 覆盖。默认 `gt` 行为不变。
+`--ball-source yolo` 让仿真的球（以及同一模型的对手）来自头部相机检测，而不是中继真值。默认权重已随仓库提供（`configs/perception/sim_data_det_0126.onnx`，12 MB）；也可在 `configs/perception/yolo.yaml` 改 `model_path` 或用 `--yolo-model` 覆盖。默认 `gt` 行为不变。
 
 ```bash
 ./robocup_sim up --role all --ball-source yolo \
   --cameras robot_01,robot_04,robot_05,robot_06 --camera-size 640x360
 ```
 
-`--ball-source yolo` 会自动为上场机器人打开相机（默认 640x360），并让中继停发 `perception/ball` / `target_point`；YOLO 节点在基座系发布同样的话题。相机→基座的位姿优先用 `/robot/head_to_base/<r>`，没有发布者时按 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 用 Z01 头部链计算（与 zl `head_pose.py` 一致），所以 `--role sim` 也能用。同一模型的 `Opponent`/`Person` 会发布到 `/<r>/perception/obstacles`（相机光学系），供 `z01_dribble` 的 `Z01_DRIBBLE_OPPONENTS=perception` 使用。
+`--ball-source yolo` 会自动为上场机器人打开相机（默认 640x360），并让中继停发 `perception/ball` / `target_point`；YOLO 节点在基座系发布同样的话题。相机→基座的位姿优先用 `/robot/head_to_base/<r>`，没有发布者时按 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 用 Z01 头部链计算（与 zl `head_pose.py` 一致），所以 `--role sim` 也能用。同一模型的 `Opponent`/`Person` 会发布到 `/<r>/perception/obstacles`（相机光学系）。
 
 验证：
 
