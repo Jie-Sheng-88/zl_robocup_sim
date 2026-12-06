@@ -1,11 +1,10 @@
 # YOLO perception for robocup_sim (`--ball-source yolo`).
 #
-# The model is referenced by path and is NOT committed. Point it at your ONNX
-# detector (e.g. the vendor sim detector
-#   /home/mnajib/Documents/Projects/RCAP/robocup_demo/src/vision/model/sim_data_det_0126.onnx
-# which has Ball + Opponent + Person + Goalpost, so the same model serves both
-# the ball and the opponent slots), or pass `--yolo-model PATH` at launch.
-model_path: ""
+# The default weights are tracked with Git LFS in this directory
+# (`sim_data_det_0126.onnx`); pull them with `git lfs pull`.  Point `model_path`
+# at another ONNX detector or pass `--yolo-model PATH` to override.  A relative
+# path is resolved next to this file.
+model_path: "sim_data_det_0126.onnx"
 confidence: 0.3
 nms: 0.45
 threads: 4

@@ -6,10 +6,11 @@ relay's GT ``perception/ball`` and ``perception/target_point`` (the relay skips
 them when ``perception_source:=yolo``) and optionally publishes the detected
 opponents on ``/<robot>/perception/obstacles`` in the camera optical frame.
 
-The model is referenced by path in ``configs/perception/yolo.yaml`` (or
-``--model``); it is not committed.  The default vendor sim detector
-``sim_data_det_0126.onnx`` has Ball/Goalpost/Person/Opponent/... classes, so the
-same model can serve the ball and the opponent slots.
+The default weights ship with the repo via Git LFS
+(``configs/perception/sim_data_det_0126.onnx``); ``model_path`` in
+``configs/perception/yolo.yaml`` or ``--model`` can point at another ONNX
+detector.  The vendor sim detector has Ball/Goalpost/Person/Opponent/...
+classes, so the same model can serve the ball and the opponent slots.
 
 Ball output contract (same as the relay):
   /<robot>/perception/target_point   Point, base frame
@@ -26,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import time
 from pathlib import Path
 
 import cv2
@@ -124,6 +124,9 @@ class PerceptionNode(Node):
         cfg = yaml.safe_load(Path(args.config).read_text())
         self.robot = args.robot
         model_path = args.model or cfg.get("model_path") or ""
+        if model_path and not Path(model_path).is_absolute():
+            # Relative model_path (the LFS-tracked default) is resolved next to the config.
+            model_path = str((Path(args.config).resolve().parent / model_path).resolve())
         if not model_path:
             raise RuntimeError("yolo model path is empty: set model_path in the config or pass --model")
         self.names = list(cfg.get("classnames") or [])
@@ -256,12 +259,6 @@ class PerceptionNode(Node):
                 pt.y = float(p_base[1])
                 pt.z = float(p_base[2])
                 self.pub_target.publish(pt)
-                now = time.monotonic()
-                if now - getattr(self, "_last_ball_log", 0.0) > 2.0:
-                    self._last_ball_log = now
-                    self.get_logger().info(
-                        f"ball base=({pt.x:.2f}, {pt.y:.2f}, {pt.z:.2f}) "
-                        f"conf={ball.confidence:.0f}")
 
         if self.publish_obstacles:
             obs = PoseArray()
