@@ -28,7 +28,7 @@
 | `/<r>/cmd_vel` | geometry_msgs/Twist | brain → zl |
 | `/<r>/input/intent` | robot_interfaces/RobotIntent | brain → zl |
 | `/<r>/external/head_control` | robot_interfaces/HeadControl | brain → zl |
-| `/robot/head_to_base/<r>` | geometry_msgs/Pose | zl → brain |
+| `/robot/head_to_base/<r>` | geometry_msgs/PoseStamped | zl → brain（头部相机 optical→torso） |
 
 ## 中继与 GT（域 10）
 
@@ -40,6 +40,9 @@
 | `/<r>/perception/target_point` | geometry_msgs/Point | 基座系球 |
 | `/<r>/perception/target_destination` | geometry_msgs/Point | 基座系进攻球门 |
 | `/<r>/perception/target_goal_normal` | geometry_msgs/Vector3 | 基座系进攻方向 |
+| `/<r>/perception/obstacles` | geometry_msgs/PoseArray | YOLO 对手/人（相机光学系；`--ball-source yolo`） |
+
+`--ball-source yolo` 时中继的 `perception/ball` 与 `perception/target_point` 由 `tools/yolo_perception.py` 接管，球位置用 `/<r>/head_to_base`（相机光学系→躯干系；该话题无发布者时用 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 按 Z01 头部链计算）转到基座系；GT 的 `ground_truth_ball/pose` 仍由中继发布。
 
 ## 比赛（域 100，经桥到 10）
 

@@ -117,6 +117,14 @@ class SimRelayNode : public rclcpp::Node {
     nav_timeout_sec_ = this->declare_parameter<double>("nav_timeout_sec", 0.5);
     ball_timeout_sec_ = this->declare_parameter<double>("ball_timeout_sec", 0.5);
     goal_timeout_sec_ = this->declare_parameter<double>("goal_timeout_sec", 1.0);
+    perception_source_ = this->declare_parameter<std::string>("perception_source", "gt");
+    yolo_ = (perception_source_ == "yolo");
+    if (perception_source_ != "gt" && !yolo_) {
+      RCLCPP_WARN(this->get_logger(), "perception_source=%s 不支持，按 gt 运行",
+                  perception_source_.c_str());
+      perception_source_ = "gt";
+      yolo_ = false;
+    }
 
     std::istringstream iss(robots_param);
     std::string name;
@@ -188,9 +196,9 @@ class SimRelayNode : public rclcpp::Node {
 
     RCLCPP_INFO(this->get_logger(),
                 "sim_relay ready: robots=%zu publish_hz=%.1f ball_hz=%.1f "
-                "nav_timeout=%.2f ball_timeout=%.2f goal_timeout=%.2f",
+                "nav_timeout=%.2f ball_timeout=%.2f goal_timeout=%.2f perception_source=%s",
                 robots_.size(), publish_hz_, ball_hz_, nav_timeout_sec_, ball_timeout_sec_,
-                goal_timeout_sec_);
+                goal_timeout_sec_, perception_source_.c_str());
   }
 
  private:
@@ -248,20 +256,23 @@ class SimRelayNode : public rclcpp::Node {
       const std::array<double, 3> p_world{{px, py, pz}};
       double bx = 0.0, by = 0.0, bz = 0.0;
 
-      WorldToBase(rot, p_world, ball_.x, ball_.y, ball_.z, &bx, &by, &bz);
-      robot_interfaces::msg::Ball ball_msg;
-      ball_msg.header.stamp = this->now();
-      ball_msg.header.frame_id = e->name + "/base";
-      ball_msg.x = bx;
-      ball_msg.y = by;
-      ball_msg.confidence = 100.0;
-      e->ball_pub->publish(ball_msg);
+      // With perception_source=yolo the external YOLO node owns the ball topics.
+      if (!yolo_) {
+        WorldToBase(rot, p_world, ball_.x, ball_.y, ball_.z, &bx, &by, &bz);
+        robot_interfaces::msg::Ball ball_msg;
+        ball_msg.header.stamp = this->now();
+        ball_msg.header.frame_id = e->name + "/base";
+        ball_msg.x = bx;
+        ball_msg.y = by;
+        ball_msg.confidence = 100.0;
+        e->ball_pub->publish(ball_msg);
 
-      geometry_msgs::msg::Point target_point;
-      target_point.x = bx;
-      target_point.y = by;
-      target_point.z = bz;
-      e->target_point_pub->publish(target_point);
+        geometry_msgs::msg::Point target_point;
+        target_point.x = bx;
+        target_point.y = by;
+        target_point.z = bz;
+        e->target_point_pub->publish(target_point);
+      }
 
       WorldToBase(rot, p_world, goal.x, goal.y, goal.z, &bx, &by, &bz);
       geometry_msgs::msg::Point target_dest;
@@ -292,6 +303,8 @@ class SimRelayNode : public rclcpp::Node {
   double nav_timeout_sec_{0.5};
   double ball_timeout_sec_{0.5};
   double goal_timeout_sec_{1.0};
+  std::string perception_source_{"gt"};
+  bool yolo_{false};
   long tick_count_{0};
 
   std::vector<std::shared_ptr<RobotEntry>> robots_;

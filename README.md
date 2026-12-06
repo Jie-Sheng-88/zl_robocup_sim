@@ -123,8 +123,31 @@ cd robocup_sim
 | `--robots "robot_01 ..."` | 覆盖 `roster.yaml` 的 `enabled` 名单 |
 | `--headless` | 关闭 MuJoCo 窗口 |
 | `--cameras robot_01,robot_02` | 按台开启深度相机（只影响渲染出的 `sim.yaml`） |
+| `--camera-size WxH` | 相机分辨率（默认 MJCF 的 64x36），如 `640x360` |
+| `--ball-source gt/yolo` | `gt`=中继真值（默认）；`yolo`=头部相机 YOLO 球/对手 |
+| `--yolo-model PATH` | YOLO ONNX 模型路径（引用路径，不入库） |
+| `--yolo-config PATH` | YOLO 配置（默认 `configs/perception/yolo.yaml`） |
 | `--host <name>` | 指定 inventory 主机；默认按本机 IP 匹配，匹配不到用第一个 host |
 | `--no-boundary` / `--no-match` | `--role sim` 时不顺带启动 boundary / 比赛管理 |
+
+## YOLO 感知（可选）
+
+`--ball-source yolo` 让仿真的球（以及同一模型的对手）来自头部相机检测，而不是中继真值。模型路径在 `configs/perception/yolo.yaml` 的 `model_path` 里引用（或用 `--yolo-model` 覆盖）；模型不入库。默认 `gt` 行为不变。
+
+```bash
+./robocup_sim up --role all --ball-source yolo \
+  --yolo-model /path/to/sim_data_det_0126.onnx \
+  --cameras robot_01,robot_04,robot_05,robot_06 --camera-size 640x360
+```
+
+`--ball-source yolo` 会自动为上场机器人打开相机（默认 640x360），并让中继停发 `perception/ball` / `target_point`；YOLO 节点在基座系发布同样的话题。相机→基座的位姿优先用 `/robot/head_to_base/<r>`，没有发布者时按 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 用 Z01 头部链计算（与 zl `head_pose.py` 一致），所以 `--role sim` 也能用。同一模型的 `Opponent`/`Person` 会发布到 `/<r>/perception/obstacles`（相机光学系），供 `z01_dribble` 的 `Z01_DRIBBLE_OPPONENTS=perception` 使用。
+
+验证：
+
+```bash
+ros2 topic echo /robot_01/perception/target_point --once
+ros2 topic echo /robot_01/perception/ball --once
+```
 
 ## 外部工作区（control / brain）
 
