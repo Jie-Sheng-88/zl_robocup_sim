@@ -26,12 +26,12 @@ SimNodeBase::SimNodeBase(const SimNodeOptions& opts, const rclcpp::NodeOptions& 
           static_cast<Eigen::Index>(opts.mj_config.joint_names.size()) + 6)),
       opts_(opts) {
   RCLCPP_INFO(this->get_logger(), "%s node created!", opts.ros.node_name.c_str());
-  // xml_path 由 launch 指向 mj_sim 包中的 MuJoCo XML。这样仿真模型资源随包安装，
-  // 不依赖源码路径。
+  // xml_path is pointed by the launch to the MuJoCo XML in the mj_sim package. This way the sim model resources are installed with the package,
+  // independent of the source path.
   this->declare_parameter<std::string>("xml_path", "");
   xml_path = this->get_parameter("xml_path").as_string();
 
-  // 发布频率与可调物理常量：默认值仅作兜底，实际值由各仿真包的 config YAML 传入。
+  // Publish rates and tunable physical constants: defaults are only a fallback; actual values come from each sim package's config YAML.
   this->declare_parameter<double>("base_z", 1.0);
   base_z_ = this->get_parameter("base_z").as_double();
   this->declare_parameter<double>("camera_distance", 3.0);
@@ -40,33 +40,33 @@ SimNodeBase::SimNodeBase(const SimNodeOptions& opts, const rclcpp::NodeOptions& 
   camera_azimuth_ = this->get_parameter("camera_azimuth").as_double();
   this->declare_parameter<double>("camera_elevation", -20.0);
   camera_elevation_ = this->get_parameter("camera_elevation").as_double();
-  // 初始窗口相机：0 = 自由，1 = 跟踪基座（默认，与改造前一致），
-  // >=2 = 模型里的第 (camera_index - 2) 个固定相机（即窗口里 [ / ] 键切到的那些）。
+  // Initial window camera: 0 = free, 1 = track the base (default, same as before the change),
+  // >=2 = the (camera_index - 2)-th fixed camera in the model (i.e. the ones switched to with the [ / ] keys in the window).
   this->declare_parameter<int>("camera_index", 1);
   camera_index_ = this->get_parameter("camera_index").as_int();
   this->declare_parameter<int64_t>("state_publish_period_us", 5000);
   state_publish_period_us_ = this->get_parameter("state_publish_period_us").as_int();
 
-  // 窗口/物理节奏的分组参数：viewer.* 只影响界面显示，dynamics.* 只影响物理推进节奏。
-  // 参数名与默认值统一定义在 SimRuntimeOptions.hpp；这里只负责读取。
-  // viewer.gpu_offload 必须在 GLFW/GLX 初始化前应用，其余 viewer/dynamics 项
-  // 由 MujocoSimBase::ApplyStartupOptions() 在创建 Simulate 之后写入。
+  // Grouped window/physics-pace parameters: viewer.* only affects the UI display, dynamics.* only affects the physics stepping pace.
+  // Parameter names and defaults are defined in SimRuntimeOptions.hpp; this only reads them.
+  // viewer.gpu_offload must be applied before GLFW/GLX initialization; the other viewer/dynamics items
+  // are written by MujocoSimBase::ApplyStartupOptions() after Simulate is created.
   viewer_options_ = sim_common::DeclareViewerOptions(this);
-  // headless 下不会创建 GLFW 窗口，跳过 PRIME offload 环境变量与日志。
+  // In headless mode no GLFW window is created, so skip the PRIME offload environment variables and logs.
   if (!MujocoSimBase::DetectHeadlessMode()) {
     ::ApplyGpuOffloadEnvironment(viewer_options_);
   }
   dynamics_options_ = sim_common::DeclareDynamicsOptions(this);
 
-  // 误差注入（传感器误差 + 执行延迟）。实际抽样在 InitInterface() 里做——那里才
-  // 知道模型加载后的关节/执行器表与 timestep。
+  // Error injection (sensor errors + actuation delay). The actual sampling is done in InitInterface() -- only there
+  // are the joint/actuator tables and timestep known after model load.
   error_options_ = sim_common::DeclareErrorOptions(this);
 
   if (enable_control_) {
     RCLCPP_INFO(this->get_logger(), "MuJoCo simulation control input is enabled.");
   }
 
-  // launch 文件会传 record_folder；CSV 记录功能已移除，仅保留参数声明避免告警。
+  // The launch file passes record_folder; CSV recording has been removed; only the parameter declaration is kept to avoid warnings.
   this->declare_parameter<std::string>("record_folder", "");
 }
 
@@ -79,21 +79,21 @@ SimNodeBase::~SimNodeBase() {
 }
 
 void SimNodeBase::Start() {
-  // MuJoCo Run() 会占用主线程，ROS 订阅和定时器需要独立 executor 线程。
-  // Start() 在 std::make_shared 之后调用，此时 enable_shared_from_this 已就绪。
+  // MuJoCo Run() occupies the main thread, so ROS subscriptions and timers need a separate executor thread.
+  // Start() is called after std::make_shared, when enable_shared_from_this is ready.
   reset_service_ = this->create_service<std_srvs::srv::Trigger>(
       topic_prefix_ + "/sim/reset",
       [this](
           const std::shared_ptr<std_srvs::srv::Trigger::Request> /*request*/,
           std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
-        // 只置位原子标志；真正复位在物理线程中执行。
+        // Only set an atomic flag; the actual reset runs on the physics thread.
         RequestReset();
         response->success = true;
         response->message = "sim reset requested";
       });
-  // 线程收尾时要用节点自身做 remove_node，而 join 发生在析构体内——那时
-  // strong count 已归零，再调 shared_from_this() 会抛 std::bad_weak_ptr 并
-  // std::terminate（实测：进程 exit code -6）。这里先存弱引用，收尾时 lock()。
+  // Winding down the thread needs the node itself for remove_node, but the join happens inside the destructor -- by then
+  // the strong count is already zero, and calling shared_from_this() would throw std::bad_weak_ptr and
+  // std::terminate (observed: process exit code -6). So store a weak reference here and lock() it when winding down.
   weak_self_ = shared_from_this();
   ros_spin_running_ = true;
   ros_spin_thread_ = std::thread(&SimNodeBase::RunRosExecutor, this);
@@ -110,13 +110,13 @@ void SimNodeBase::RunRosExecutor() {
   while (ros_spin_running_ && rclcpp::ok()) {
     executor_.spin_once(std::chrono::milliseconds(1));
   }
-  // ROS 2 收到 SIGINT/SIGTERM 后同步通知 MuJoCo GUI/物理循环退出，
-  // 否则 RenderLoop 会继续阻塞，launch 最终只能 SIGKILL 仿真进程。
+  // After ROS 2 receives SIGINT/SIGTERM, notify the MuJoCo GUI/physics loop to exit synchronously,
+  // otherwise RenderLoop keeps blocking and launch can only SIGKILL the sim process in the end.
   if (sim_ != nullptr) {
     sim_->exitrequest.store(1);
   }
-  // 析构已开始（甚至已完成）时 lock() 返回空，跳过即可；
-  // 这里绝不能用 shared_from_this()，否则必然抛 bad_weak_ptr。
+  // If destruction has started (or even finished), lock() returns empty; just skip;
+  // never use shared_from_this() here, otherwise bad_weak_ptr is certain to be thrown.
   if (auto self = weak_self_.lock()) {
     executor_.remove_node(self);
   }
@@ -127,7 +127,7 @@ void SimNodeBase::InitRobotState(mjData* d) {
     return;
   }
 
-  // 浮动基座初始位置：z 由 config YAML 的 base_z 配置，让机器人从指定高度开始落地/站立。
+  // Initial floating-base position: z is configured by base_z in the config YAML, so the robot starts landing/standing from the given height.
   d->qpos[0] = 0.0;
   d->qpos[1] = 0.0;
   d->qpos[2] = base_z_;
@@ -137,13 +137,13 @@ void SimNodeBase::InitRobotState(mjData* d) {
   d->qpos[6] = 0.0;
 
   if (opts_.initial_joint_positions.empty()) {
-    // 人形路径：不额外设置关节角，所有 MuJoCo 关节从 0 位开始。
+    // Humanoid path: no extra joint angles are set; all MuJoCo joints start at 0.
     const std::size_t n = mj_interface_.GetJointCount();
     for (std::size_t i = 7; i < n + 7; ++i) {
       d->qpos[i] = 0.0;
     }
   } else {
-    // 狗形路径：按关节名设置初始姿态并清零速度。
+    // Quadruped path: set the initial pose by joint name and zero the velocities.
     const auto& joint_names = opts_.mj_config.joint_names;
     for (std::size_t i = 0; i < joint_names.size(); ++i) {
       const int joint_id = mj_name2id(m_, mjOBJ_JOINT, joint_names[i].c_str());
@@ -158,7 +158,7 @@ void SimNodeBase::InitRobotState(mjData* d) {
 }
 
 void SimNodeBase::InitInterface() {
-  // MuJoCo 模型加载完成后，建立关节/执行器/传感器名称到内部索引的映射。
+  // After the MuJoCo model is loaded, build the mapping from joint/actuator/sensor names to internal indices.
   mj_interface_.LoadMjModel(m_);
   interface_ready_ = mj_interface_.InitDataHandle();
   if (!interface_ready_) {
@@ -167,13 +167,13 @@ void SimNodeBase::InitInterface() {
     return;
   }
 
-  // 误差注入：模型加载后按 errors.seed 抽一次常值误差。GUI Reload 会重新走这里，
-  // 同 seed 抽到的是同一台"个体"（零位偏置等保持不变）。
+  // Error injection: after model load, draw the constant errors once by errors.seed. GUI Reload goes through here again,
+  // and the same seed draws the same "individual" (zero offsets etc. stay unchanged).
   error_model_.Configure(error_options_);
   if (error_model_.enabled()) {
     error_model_.Init(mj_interface_.GetJointCount(), mj_interface_.GetMotorIds(), m_->opt.timestep);
     mj_interface_.SetErrorModel(&error_model_);
-    // 通信层也要拿到模型：指令延迟施加在 UpdateCommandCache（所有包共用的指令写入点）。
+    // The communication layer also needs the model: the command delay is applied in UpdateCommandCache (the command write point shared by all packages).
     SetErrorModel(&error_model_);
     RCLCPP_INFO(get_logger(), "误差注入: %s", error_model_.Summary().c_str());
     if (!error_model_.Warning().empty()) {
@@ -195,7 +195,7 @@ void SimNodeBase::InitInterface() {
 
 void SimNodeBase::PostComputeControl(const mjModel* m, mjData* d) {
   (void)m;
-  // 把 N 个仿真步之前算出的力矩施加到当前步（等价于闭环整体滞后 N 步）。
+  // Apply the torque computed N sim steps ago to the current step (equivalent to the whole closed loop lagging by N steps).
   error_model_.ApplyTorqueDelay(d);
 }
 
@@ -203,9 +203,9 @@ void SimNodeBase::InitCamera() {
   if (m_ == nullptr || sim_ == nullptr) {
     return;
   }
-  // 基座 body id 用 MjInterface 缓存的那份：InitInterface() 必先于本函数执行，
-  // 与下面深度相机走 GetCamIds() 是同一套名字映射。InitDataHandle() 失败时
-  // 返回 -1，等同于"XML 里查不到基座"——跳过相机配置。
+  // The base body id uses the one cached by MjInterface: InitInterface() always runs before this function,
+  // the same name mapping as the depth camera's GetCamIds() below. When InitDataHandle() fails it
+  // returns -1, equivalent to "base not found in the XML" -- the camera configuration is skipped.
   const int base_id = mj_interface_.GetBaseBodyId();
   if (base_id < 0) {
     return;
@@ -216,13 +216,13 @@ void SimNodeBase::InitCamera() {
 
 void SimNodeBase::InitTrackingCamera(int base_id) {
   const std::unique_lock<std::recursive_mutex> lock(sim_->mtx);
-  // 距离/方位/俯角对自由相机与跟踪相机都有效；固定相机用自己的 <camera> 定义。
+  // Distance/azimuth/elevation apply to both the free camera and the tracking camera; fixed cameras use their own <camera> definition.
   sim_->cam.distance = camera_distance_;
   sim_->cam.azimuth = camera_azimuth_;
   sim_->cam.elevation = camera_elevation_;
 
   if (camera_index_ >= 2) {
-    // 固定相机：Simulate 约定 camera = 2 + fixedcamid（与窗口里 [ / ] 键一致）。
+    // Fixed camera: Simulate's convention is camera = 2 + fixedcamid (consistent with the [ / ] keys in the window).
     sim_->cam.type = mjCAMERA_FIXED;
     sim_->cam.fixedcamid = camera_index_ - 2;
     sim_->cam.trackbodyid = 0;
@@ -236,7 +236,7 @@ void SimNodeBase::InitTrackingCamera(int base_id) {
     sim_->camera = 0;
     return;
   }
-  // 默认（camera_index = 1）：跟踪机器人基座，便于启动后直接观察整机姿态和步态。
+  // Default (camera_index = 1): track the robot base, to observe the whole robot's posture and gait right after startup.
   sim_->cam.type = mjCAMERA_TRACKING;
   sim_->cam.trackbodyid = base_id;
   sim_->cam.fixedcamid = -1;
@@ -256,8 +256,8 @@ void SimNodeBase::InitDepthCamera() {
   const int height = m_->cam_resolution[cam_id * 2 + 1];
   {
     const std::unique_lock<std::recursive_mutex> lock(sim_->mtx);
-    // 单机器人仿真固定使用深度相机槽位 0（同时作为窗口预览槽位，
-    // 与改造前"始终渲染一路预览"的行为一致）。
+    // Single-robot simulation always uses depth camera slot 0 (also used as the window preview slot,
+    // consistent with the pre-change behavior of "always rendering one preview").
     if (!sim_->ConfigureDepthCamera(0, cam_id, width, height)) {
       RCLCPP_ERROR(get_logger(), "Failed to configure depth camera slot for %s", get_name());
       return;
@@ -265,7 +265,7 @@ void SimNodeBase::InitDepthCamera() {
     depth_camera_slot_ = 0;
   }
   if (camera_period_us_ <= 0) {
-    // 不发布图像话题：仅保留窗口预览（与改造前一致）。
+    // No image topics published: only the window preview is kept (same as before the change).
     return;
   }
   PrepareCameraInfo();
@@ -278,12 +278,12 @@ void SimNodeBase::ExchangeMessages(double sync_sim) {
     return;
   }
 
-  // 从 MuJoCo 读取当前状态，转换为项目内部数组形式。
+  // Read the current state from MuJoCo and convert it into the project's internal array form.
   mj_interface_.ReadState(d_, q_rel_, dq_rel_, tau_rel_, acc_);
 
   const int64_t time_us = static_cast<int64_t>(d_->time * 1.0e6);
-  // 仿真时间同步重置或节拍落后过多时，重新对齐发布节拍，
-  // 避免时间回退后长时间不发布，或落后后的连续补发。
+  // When sim time is reset or the tick has fallen too far behind, realign the publish tick,
+  // to avoid not publishing for a long time after time goes backwards, or consecutive catch-up publishing after falling behind.
   if ((d_->time - sync_sim) <= 1.0e-4 ||
       time_us + state_publish_period_us_ < next_pub_time_us_) {
     next_pub_time_us_ = time_us;
@@ -291,7 +291,7 @@ void SimNodeBase::ExchangeMessages(double sync_sim) {
   }
 
   if (time_us >= next_pub_time_us_) {
-    // 按 state_publish_period_us 周期发布仿真状态（默认 5000 us ≈ 200 Hz）。
+    // Publish the sim state every state_publish_period_us (default 5000 us ≈ 200 Hz).
     next_pub_time_us_ += state_publish_period_us_;
 
     FillJointStates();
@@ -309,23 +309,23 @@ void SimNodeBase::ExchangeMessages(double sync_sim) {
 }
 
 void SimNodeBase::FillJointStates() {
-  // 反馈上行的采样保持 / 纯延迟（errors.feedback_*）：只改发布出去的这份快照，
-  // q_rel_/dq_rel_/tau_rel_ 保持新鲜供 PD 回路使用（见 SimErrorModel.hpp 的说明）。
+  // Feedback uplink sample-and-hold / pure delay (errors.feedback_*): only changes the published snapshot;
+  // q_rel_/dq_rel_/tau_rel_ stay fresh for the PD loop (see the explanation in SimErrorModel.hpp).
   error_model_.ApplyFeedbackDelay(d_->time, q_rel_, dq_rel_, tau_rel_, q_pub_, dq_pub_, tau_pub_);
 
-  // 填充逻辑与多机器人仿真共用（sim_common/SimStateFill.hpp）。
+  // The fill logic is shared with the multi-robot simulation (sim_common/SimStateFill.hpp).
   FillJointStatesMessage(sim_joint_commands_, joint_states_layout_,
                          joint_enabled_requires_enable_control_, enable_control_, q_pub_, dq_pub_,
                          tau_pub_, joint_states_msg_);
 }
 
 void SimNodeBase::PublishDepthCamera() {
-  // 请求渲染线程捕获一帧深度相机图像，并异步取回已完成的最近一帧。
-  // 本函数在物理线程持 sim_->mtx 的路径里调用：TryTakeDepthFrame 的超时必须为 0，
-  // 否则物理线程会持锁等待渲染线程，而渲染线程构建深度场景同样需要 sim_->mtx，
-  // 相机链路会退化成"每周期必然超时"。
-  // 没拿到新帧时沿用上一次取回的缓冲（与改造前"读到旧数据就发布"的行为一致）。
-  // headless 没有渲染线程，取帧永远不会成功，直接跳过避免每个周期空等。
+  // Ask the render thread to capture a depth camera frame, and asynchronously fetch the most recent completed frame.
+  // This function is called on the physics thread's path while holding sim_->mtx: TryTakeDepthFrame's timeout must be 0,
+  // otherwise the physics thread would hold the lock waiting for the render thread, while the render thread also needs sim_->mtx to build the depth scene,
+  // and the camera chain would degrade into "a timeout every period".
+  // When no new frame is obtained, reuse the previously fetched buffer (consistent with the pre-change behavior of "publish even when reading old data").
+  // headless has no render thread, so fetching a frame can never succeed; skip directly to avoid waiting in vain every period.
   if (IsHeadlessMode()) {
     return;
   }
@@ -333,7 +333,7 @@ void SimNodeBase::PublishDepthCamera() {
     return;
   }
   sim_->RequestDepthCamera(depth_camera_slot_);
-  // stamp_sec 出参：拿到新帧时更新为帧内容时刻；没拿到新帧时保持原值。
+  // stamp_sec out-parameter: updated to the frame content time when a new frame is obtained; unchanged otherwise.
   double stamp_sec = last_depth_stamp_sec_;
   if (sim_->TryTakeDepthFrame(depth_camera_slot_, last_depth_frame_,
                               std::chrono::microseconds(0), depth_rgb_buf_, depth_buf_,
@@ -347,12 +347,12 @@ void SimNodeBase::PublishDepthCamera() {
 }
 
 void SimNodeBase::FillImu() {
-  // 发布动作由 SimRosNodeBase::PublishImu() 完成，这里只注入物理量。
+  // The publish action is done by SimRosNodeBase::PublishImu(); only physical quantities are injected here.
   FillImuMessage(q_rel_, dq_rel_, acc_, imu_data_);
 }
 
 void SimNodeBase::PrepareCameraInfo() {
-  // 使用第一个相机（depth_cam）；填充逻辑与多机器人仿真共用。
+  // Use the first camera (depth_cam); the fill logic is shared with the multi-robot simulation.
   if (mj_interface_.GetCamIds().empty()) {
     return;
   }

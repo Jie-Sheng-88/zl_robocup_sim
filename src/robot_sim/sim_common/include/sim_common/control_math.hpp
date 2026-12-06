@@ -6,13 +6,13 @@
 
 namespace sim_common {
 
-// 统一的关节力矩计算路径，狗形/人形仿真共用：
-//   1. 前馈 + PD 计算需求力矩（enabled=false 时直接输出 0）；
-//   2. 限幅到电机峰值扭矩范围 [-spec.max_torque, spec.max_torque]；
-//   3. 应用电机 TN 曲线做速度相关的物理限制。
+// Unified joint torque computation path, shared by the quadruped/humanoid simulations:
+//   1. feedforward + PD computes the demanded torque (outputs 0 directly when enabled=false);
+//   2. clamp to the motor peak torque range [-spec.max_torque, spec.max_torque];
+//   3. apply the motor TN curve as a velocity-dependent physical limit.
 //
-// 限幅值来自 MotorSpec 的 max_torque（各电机类型的固有物理量），不再从
-// MuJoCo XML 的 actuator ctrlrange 读取，保证两类仿真的力矩计算方式完全一致。
+// The limit comes from MotorSpec's max_torque (an intrinsic physical quantity of each motor type), no longer read from
+// the actuator ctrlrange in the MuJoCo XML, so both kinds of simulation compute torque in exactly the same way.
 inline double ComputeJointTorque(
     const motor_spec::MotorSpec& spec,
     bool enabled,

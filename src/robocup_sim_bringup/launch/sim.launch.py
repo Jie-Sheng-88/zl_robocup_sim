@@ -1,14 +1,14 @@
-# 启动 MuJoCo 六机仿真（只仿真，不启动任何控制栈/brain）。
+# Launch the MuJoCo six-robot simulation (simulation only; no control stack/brain is started).
 #
-# 用法：
+# Usage:
 #   ros2 launch robocup_sim_bringup sim.launch.py
 #   ros2 launch robocup_sim_bringup sim.launch.py headless:=true
 #   ros2 launch robocup_sim_bringup sim.launch.py \
 #       sim_params_file:=/abs/path/sim.yaml robot_active_mask:="[1,1,1,0,0,0]"
 #
-# 默认窗口模式（ZL_ROBOT_HEADLESS=0）；无 DISPLAY 的仿真机请传 headless:=true。
-# 相机默认关闭（见 configs/sim/sim.yaml）；需要视觉时渲染一份带 camera_period_us_list
-# 的参数文件并通过 sim_params_file 传入。
+# Window mode by default (ZL_ROBOT_HEADLESS=0); on a sim machine without DISPLAY pass headless:=true.
+# Cameras are off by default (see configs/sim/sim.yaml); when vision is needed, render a params file with camera_period_us_list
+# and pass it via sim_params_file.
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -70,7 +70,7 @@ def generate_launch_description():
                 },
             ],
             additional_env={
-                # mj_sim 约定：0/false/off/no = 窗口；其它非空 = headless。
+                # mj_sim convention: 0/false/off/no = window; any other non-empty value = headless.
                 "ZL_ROBOT_HEADLESS": headless,
             },
         ),

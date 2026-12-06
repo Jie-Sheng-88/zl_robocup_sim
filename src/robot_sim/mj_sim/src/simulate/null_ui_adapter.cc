@@ -1,6 +1,6 @@
 // null_ui_adapter.cc
 //
-// 无窗口（headless）UI 适配器的实现：所有接口空操作，绝不接触 OpenGL/GLFW。
+// Implementation of the windowless (headless) UI adapter: every interface is a no-op, never touching OpenGL/GLFW.
 
 #include "null_ui_adapter.h"
 
@@ -9,8 +9,8 @@
 namespace mujoco {
 
 NullUIAdapter::NullUIAdapter() {
-  // 基类构造不会清零 state_（GLFW 路径是在 RenderLoop 里 memset 的），
-  // 这里显式清零，保证任何读取 UI 状态的代码拿到确定值。
+  // The base class constructor does not zero state_ (the GLFW path memsets it in RenderLoop),
+  // so zero it explicitly here, guaranteeing any code that reads the UI state gets deterministic values.
   std::memset(&state_, 0, sizeof(state_));
 }
 
@@ -32,7 +32,7 @@ void NullUIAdapter::SetVSync(bool enabled) { (void)enabled; }
 
 void NullUIAdapter::SetWindowTitle(const char* title) { (void)title; }
 
-// 窗口永远不"应该关闭"：headless 的退出由 Simulate::exitrequest 驱动。
+// The window never "should close": exit in headless mode is driven by Simulate::exitrequest.
 bool NullUIAdapter::ShouldCloseWindow() const { return false; }
 
 void NullUIAdapter::SwapBuffers() {}
@@ -72,7 +72,7 @@ mjtButton NullUIAdapter::TranslateMouseButton(int button) const {
 }
 
 bool NullUIAdapter::RefreshMjrContext(const mjModel* m, int fontscale) {
-  // 绝不调用 mjr_makeContext：headless 下不允许创建 OpenGL 上下文。
+  // Never call mjr_makeContext: creating an OpenGL context is not allowed in headless mode.
   (void)m;
   (void)fontscale;
   return false;

@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
-"""把 FIFA Trionda 足球的 glTF 转成 MuJoCo 3.1.1 可加载的带 UV OBJ。
+"""Convert the glTF of the FIFA Trionda ball into a UV-mapped OBJ loadable by MuJoCo 3.1.1.
 
-为什么需要转换
+Why the conversion is needed
 --------------
-MuJoCo 3.1.1 的 <mesh> 只支持 OBJ/STL，不支持 glTF；且它的 <material> 只有
-一张 2D 贴图（baseColor），没有法线/金属度贴图通道。因此这里把 scene.gltf 的
-网格、UV 和节点变换烘焙成 OBJ，只保留 baseColor 贴图。
+MuJoCo 3.1.1's <mesh> only supports OBJ/STL, not glTF; and its <material> has only
+one 2D texture (baseColor), with no normal/metallic texture channels. So here the mesh, UV and node transforms of scene.gltf
+are baked into an OBJ, keeping only the baseColor texture.
 
-坐标/尺度
+Coordinates/scale
 ---------
-glTF 网格顶点是局部坐标，场景里通过 Sketchfab_model / GLTF_SceneRootNode /
-Trionda Ball 2026_0 三层节点缩放旋转。这里按节点链烘焙到世界坐标，再把顶点
-平均半径归一化到 --radius（默认 0.11 m = 场地里碰撞球的半径）。网格是离散
-球面（顶点半径 0.108~0.111），用平均半径可让视觉球与碰撞球整体重合。
+glTF mesh vertices are in local coordinates; in the scene they are scaled and rotated through the three node levels Sketchfab_model / GLTF_SceneRootNode /
+Trionda Ball 2026_0. Here they are baked into world coordinates along the node chain, then the vertices'
+mean radius is normalized to --radius (default 0.11 m = the radius of the collision ball on the field). The mesh is a discrete
+sphere (vertex radius 0.108~0.111); using the mean radius makes the visual ball coincide with the collision ball overall.
 
-UV 方向
+UV orientation
 -------
-glTF 的 UV 原点在图像左上角（v 向下），OBJ/MuJoCo 的 v=0 对应图像底部，
-所以写 OBJ 时按 v' = 1 - v 翻转；否则贴图会上下颠倒（FIFA/TRIONDA 字样镜像）。
-U 方向两者一致，不需要翻转。
+glTF's UV origin is at the top-left of the image (v pointing down), while OBJ/MuJoCo's v=0 corresponds to the bottom of the image,
+so the OBJ is written with v' = 1 - v; otherwise the texture would be upside down (FIFA/TRIONDA lettering mirrored).
+The U direction is the same in both and needs no flip.
 
-用法
+Usage
 ----
     python3 robot_assets/utils/gen_trionda_ball_obj.py [--radius 0.11]
 
-默认读/写：
+Default read/write:
     src/robot_assets/Z01_std_robocup/xml/fifa_trionda_ball_world_cup_2026/
         scene.gltf + scene.bin  ->  ball.obj
 """
@@ -51,7 +51,7 @@ TYPE_WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 
 def read_accessor(gltf, binbuf, index):
-  """读取一个 accessor，支持 bufferView 的交错存储（byteStride）。"""
+  """Read an accessor, supporting interleaved bufferView storage (byteStride)."""
   acc = gltf["accessors"][index]
   view = gltf["bufferViews"][acc["bufferView"]]
   width = TYPE_WIDTH[acc["type"]]
@@ -71,13 +71,13 @@ def read_accessor(gltf, binbuf, index):
 
 
 def node_matrix(node):
-  """节点局部矩阵（glTF matrix 为列主序；缺省为单位阵）。"""
+  """Local matrix of a node (glTF matrix is column-major; identity by default)."""
   if "matrix" in node:
     return np.array(node["matrix"], dtype=np.float64).reshape(4, 4, order="F")
   mat = np.eye(4)
   if "translation" in node:
     mat[:3, 3] = node["translation"]
-  if "rotation" in node:  # glTF 四元数顺序为 x y z w
+  if "rotation" in node:  # glTF quaternion order is x y z w
     x, y, z, w = node["rotation"]
     mat[:3, :3] = np.array([
         [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
@@ -90,7 +90,7 @@ def node_matrix(node):
 
 
 def world_matrix(gltf, mesh_node_index):
-  """从场景根沿父子链累乘到含 mesh 的节点。"""
+  """Multiply along the parent-child chain from the scene root down to the node containing the mesh."""
   nodes = gltf["nodes"]
   parents = {}
   for i, node in enumerate(nodes):
@@ -117,7 +117,7 @@ def convert(gltf_path, out_path, radius):
   with open(os.path.join(os.path.dirname(gltf_path), bin_uri), "rb") as handle:
     binbuf = handle.read()
 
-  # 取第一个带 mesh 的节点及其 primitive。
+  # Take the first node with a mesh and its primitive.
   mesh_node = next(i for i, n in enumerate(gltf["nodes"]) if "mesh" in n)
   primitive = gltf["meshes"][gltf["nodes"][mesh_node]["mesh"]]["primitives"][0]
   attrs = primitive["attributes"]
@@ -135,7 +135,7 @@ def convert(gltf_path, out_path, radius):
   lengths[lengths == 0] = 1.0
   normals /= lengths
 
-  # 归一化到碰撞球半径（按平均半径，离散网格的半径有 ±3mm 波动）。
+  # Normalize to the collision ball radius (by mean radius; the discrete mesh's radius fluctuates by ±3mm).
   scale = radius / np.linalg.norm(positions, axis=1).mean()
   positions *= scale
 
@@ -148,7 +148,7 @@ def convert(gltf_path, out_path, radius):
     for value in positions:
       handle.write("v %.6f %.6f %.6f\n" % tuple(value))
     for value in texcoords:
-      # glTF 的 v 原点在图像顶部，OBJ/MuJoCo 在底部：写 OBJ 时翻转 V。
+      # glTF's v origin is at the top of the image, OBJ/MuJoCo's at the bottom: flip V when writing the OBJ.
       handle.write("vt %.6f %.6f\n" % (value[0], 1.0 - value[1]))
     for value in normals:
       handle.write("vn %.6f %.6f %.6f\n" % tuple(value))

@@ -1,12 +1,12 @@
-# 模型注册名称，例如 t4_walk。
+# Registered model name, e.g. t4_walk.
 string name
-# 模型展示别名，例如 行走。
+# Display alias of the model, e.g. "Walk".
 string alias
-# 模型业务分类，例如 走跑类、单次动作类、持续动作类。
+# Business category of the model, e.g. walking/running, one-shot action, continuous action.
 string category
-# 当前平台实际使用的推理后端，例如 onnx、pt、rknn、pipeline。
+# Inference backend actually used on the current platform, e.g. onnx, pt, rknn, pipeline.
 string backend
-# 配置声明的模型时长，单位秒；仅供查询展示，不参与控制逻辑。
+# Model duration declared in the configuration, in seconds; for query/display only, not used by control logic.
 float32 duration_sec
-# 是否配置了固定时长；仅供查询展示，不参与控制逻辑。
+# Whether a fixed duration is configured; for query/display only, not used by control logic.
 bool has_duration

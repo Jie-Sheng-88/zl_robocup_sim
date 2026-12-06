@@ -8,8 +8,8 @@
 namespace sim_common {
 namespace {
 
-// d->time 的"前进/相等/倒退"判据容差。d->time 是 k·dt 累加出来的，同一步内的
-// 重复调用（暂停时每轮的 mj_forward）会传完全相同的值，所以用很小的绝对容差即可。
+// Tolerance for the "advanced/equal/rewound" criterion of d->time. d->time is accumulated as k·dt, and repeated calls
+// within the same step (mj_forward every round while paused) pass exactly the same value, so a very small absolute tolerance is enough.
 constexpr double kTimeEps = 1e-9;
 
 constexpr double kDegToRad = M_PI / 180.0;
@@ -35,8 +35,8 @@ void TorqueDelay::Refill(std::size_t count, const int* actuator_ids, double* ctr
   for (std::size_t i = 0; i < count; ++i) {
     applied_[i] = ctrl[actuator_ids[i]];
   }
-  // 每一帧都填当前值：这样前 N 步"弹出来的值"就等于当前值，延迟从稳态开始，
-  // 不会在启动/Reload 后引入 N 步零力矩的瞬态。
+  // Fill every frame with the current value: this way the values "popped out" during the first N steps equal the current value, the delay starts from steady state,
+  // and no N-step zero-torque transient is introduced after startup/Reload.
   ring_.resize(static_cast<std::size_t>(steps_) * count);
   for (int frame = 0; frame < steps_; ++frame) {
     std::copy(applied_.begin(), applied_.end(), ring_.begin() + static_cast<std::size_t>(frame) * count);
@@ -56,39 +56,39 @@ void TorqueDelay::Apply(std::size_t count, const int* actuator_ids, double* ctrl
     }
   };
 
-  // 首次调用、或执行器数量变化（模型重载后执行器表不同）：重开环。
+  // First call, or the actuator count changed (different actuator table after model reload): restart the ring.
   if (!started_ || count != count_) {
     count_ = count;
     Refill(count, actuator_ids, ctrl);
     last_time_ = time;
-    return;  // 环里全是当前值，等价于本步无延迟
+    return;  // the ring holds only current values, equivalent to no delay for this step
   }
 
   const double dt = time - last_time_;
   if (dt < -kTimeEps) {
-    // 时间倒退（GUI Reset 把仿真时间拨回 0、拖动历史时间轴）：清环重填，否则会
-    // 吐出上一轮运行残留的力矩。
+    // Time rewound (GUI Reset sets sim time back to 0, dragging the history timeline): clear and refill the ring, otherwise
+    // torques left over from the previous run would be emitted.
     Refill(count, actuator_ids, ctrl);
     last_time_ = time;
     return;
   }
 
   if (dt <= kTimeEps) {
-    // 时间未前进（暂停时每轮的 mj_forward、/reload_* 与球复位后的 mj_forward）：
-    // 覆盖掉本步新算出的力矩、保持当前施加值，且不推进环。
+    // Time did not advance (mj_forward every round while paused, mj_forward after /reload_* and ball reset):
+    // overwrite the torque newly computed this step, keep the currently applied value, and don't advance the ring.
     hold_current();
     return;
   }
 
-  // 正常步进：这一帧按概率丢弃 —— 丢帧的物理含义是"驱动器这一拍没收到新命令，
-  // 继续执行上一帧"，表现为施加值保持不变。
+  // Normal stepping: this frame is dropped with some probability -- physically a dropped frame means "the driver received no new command this tick
+  // and keeps executing the previous frame", showing up as the applied value staying unchanged.
   if (drop_probability_ > 0.0 && drop_dist_(drop_rng_) < drop_probability_) {
     hold_current();
     last_time_ = time;
     return;
   }
 
-  // 弹出环中最旧的一帧作为本步施加值，再把本步新值写进该槽位。
+  // Pop the oldest frame in the ring as this step's applied value, then write this step's new value into that slot.
   double* oldest = ring_.data() + write_index_ * count;
   for (std::size_t i = 0; i < count; ++i) {
     applied_[i] = oldest[i];
@@ -120,8 +120,8 @@ void CommandDelay::Reset(double time, const std::vector<SimJointCommand>& fresh,
   last_time_ = time;
   started_ = true;
 
-  // 历史环全部填当前帧：这样启动/Reload 后第一次"取 Δ 之前那一帧"就能取到当前值，
-  // 不引入 Δ 长的陈旧参考瞬态（与 TorqueDelay::Refill 同样的考虑）。
+  // Fill the whole history ring with the current frame: this way the first "take the frame from Δ ago" after startup/Reload gets the current value,
+  // without introducing a Δ-long stale-reference transient (same consideration as TorqueDelay::Refill).
   ring_.assign(kRingCapacity, fresh);
   ring_time_.assign(kRingCapacity, time);
   ring_head_ = 0;
@@ -137,20 +137,20 @@ void CommandDelay::PushSnapshot(double time, const std::vector<SimJointCommand>&
 
 void CommandDelay::LookupDelayed(double time, std::vector<SimJointCommand>& out) const {
   if (ring_count_ == 0) {
-    return;  // 不该发生（Reset 已填满）；保守起见保持 out 不动
+    return;  // should not happen (Reset already filled it); conservatively leave out unchanged
   }
 
   const double target = time - delay_seconds_;
-  // 最旧一份：环满时在 ring_head_（下一个待写位置），未满时是 0。
+  // Oldest entry: at ring_head_ (the next write position) when the ring is full, 0 when not full.
   std::size_t index = (ring_count_ == kRingCapacity) ? ring_head_ : 0;
   for (std::size_t n = 0; n < ring_count_; ++n) {
     const std::size_t i = (ring_head_ + kRingCapacity - 1 - n) % kRingCapacity;
     if (ring_time_[i] <= target + kTimeEps) {
-      index = i;  // 从最新往回扫，第一次命中即"Δ 之前最新的那一帧"
+      index = i;  // scanning back from the newest, the first hit is "the newest frame before Δ"
       break;
     }
   }
-  // 环里没有足够老的（刚 Reset，或 Δ 超过历史长度）：退回最旧一帧，不报错。
+  // Nothing old enough in the ring (just Reset, or Δ exceeds the history length): fall back to the oldest frame, no error.
 
   out = ring_[index];
 }
@@ -158,11 +158,11 @@ void CommandDelay::LookupDelayed(double time, std::vector<SimJointCommand>& out)
 void CommandDelay::Apply(double time, const std::vector<SimJointCommand>& fresh,
                          std::vector<SimJointCommand>& out) {
   if (bypass()) {
-    out = fresh;  // 旁路：只做拷贝
+    out = fresh;  // bypass: only copy
     return;
   }
 
-  // 首次调用、或关节数变化（模型重载）：重开环。
+  // First call, or the joint count changed (model reload): restart the ring.
   if (!started_ || joint_count_ != fresh.size()) {
     joint_count_ = fresh.size();
     Reset(time, fresh, out);
@@ -171,13 +171,13 @@ void CommandDelay::Apply(double time, const std::vector<SimJointCommand>& fresh,
 
   const double dt = time - last_time_;
   if (dt < -kTimeEps) {
-    // 时间倒退（GUI Reset / /reset_*）：清环重填，否则会吐出上一轮运行的参考值。
+    // Time rewound (GUI Reset / /reset_*): clear and refill the ring, otherwise reference values from the previous run would be emitted.
     Reset(time, fresh, out);
     return;
   }
   if (dt <= kTimeEps) {
-    // 时间未前进：同一帧被重复合并（暂停时每轮的 mj_forward）。不推进环，
-    // 也不改 out——保持上一次给出的延迟参考。
+    // Time did not advance: the same frame merged repeatedly (mj_forward every round while paused). Don't advance the ring,
+    // and don't change out either -- keep the delayed reference given last time.
     return;
   }
 
@@ -221,8 +221,8 @@ void FeedbackDelay::Reset(double time, const Eigen::VectorXd& q, const Eigen::Ve
   last_time_ = time;
   started_ = true;
 
-  // 历史环全部填当前值：这样启动/Reload 后第一次"取 delay 之前那份"就能取到当前值，
-  // 不引入 delay 长的陈旧值瞬态（与 TorqueDelay::Refill 同样的考虑）。
+  // Fill the whole history ring with the current value: this way the first "take the one from delay ago" after startup/Reload gets the current value,
+  // without introducing a delay-long stale-value transient (same consideration as TorqueDelay::Refill).
   if (has_delay_) {
     ring_time_.assign(kRingCapacity, time);
     ring_q_.assign(kRingCapacity, q);
@@ -248,21 +248,21 @@ void FeedbackDelay::PushSnapshot(double time, const Eigen::VectorXd& q, const Ei
 void FeedbackDelay::LookupDelayed(double time, Eigen::VectorXd& q, Eigen::VectorXd& dq,
                                   Eigen::VectorXd& tau) const {
   if (ring_count_ == 0) {
-    // 不该发生（Reset 已填满）；保守起见保持寄存器不动。
+    // Should not happen (Reset already filled it); conservatively leave the register unchanged.
     return;
   }
 
   const double target = time - delay_seconds_;
-  // 最旧一份：环满时在 ring_head_（下一个待写位置），未满时是 0。
+  // Oldest entry: at ring_head_ (the next write position) when the ring is full, 0 when not full.
   std::size_t index = (ring_count_ == kRingCapacity) ? ring_head_ : 0;
   for (std::size_t n = 0; n < ring_count_; ++n) {
     const std::size_t i = (ring_head_ + kRingCapacity - 1 - n) % kRingCapacity;
     if (ring_time_[i] <= target + kTimeEps) {
-      index = i;  // 从最新往回扫，第一次命中即"delay 之前最新的那一份"
+      index = i;  // scanning back from the newest, the first hit is "the newest one before delay"
       break;
     }
   }
-  // 环里没有足够老的（刚 Reset，或 delay 超过历史长度）：退回最旧一份，不报错。
+  // Nothing old enough in the ring (just Reset, or delay exceeds the history length): fall back to the oldest one, no error.
 
   q = ring_q_[index];
   dq = ring_dq_[index];
@@ -273,26 +273,26 @@ void FeedbackDelay::Apply(double time, const Eigen::VectorXd& q, const Eigen::Ve
                           const Eigen::VectorXd& tau, Eigen::VectorXd& q_out,
                           Eigen::VectorXd& dq_out, Eigen::VectorXd& tau_out) {
   if (bypass()) {
-    // 旁路：只做拷贝，不做任何数值运算（保证与改造前逐位一致）。
+    // Bypass: only copy, no numeric operations at all (guarantees bit-for-bit equality with the behavior before this change).
     q_out = q;
     dq_out = dq;
     tau_out = tau;
     return;
   }
 
-  // 首次调用、或维度变化（模型重载后关节数不同）：重开寄存器。
+  // First call, or dimensions changed (different joint count after model reload): restart the register.
   if (!started_ || held_q_.size() != q.size() || held_dq_.size() != dq.size() ||
       held_tau_.size() != tau.size()) {
     Reset(time, q, dq, tau);
   } else {
     const double dt = time - last_time_;
     if (dt < -kTimeEps) {
-      // 时间倒退（GUI Reset 把仿真时间拨回 0、拖动历史时间轴）：清空重采，否则会
-      // 吐出上一轮运行残留的值。
+      // Time rewound (GUI Reset sets sim time back to 0, dragging the history timeline): clear and resample, otherwise
+      // values left over from the previous run would be emitted.
       Reset(time, q, dq, tau);
     } else if (dt <= kTimeEps) {
-      // 时间未前进（暂停时每轮的 mj_forward）：原样写回上一次的上报值，不推进寄存器、
-      // 也不压快照——同一时刻反复调用会灌满历史环。
+      // Time did not advance (mj_forward every round while paused): write back the previous report value unchanged, don't advance the register,
+      // and don't push a snapshot either -- calling repeatedly at the same moment would flood the history ring.
     } else {
       if (has_delay_) {
         PushSnapshot(time, q, dq, tau);
@@ -303,8 +303,8 @@ void FeedbackDelay::Apply(double time, const Eigen::VectorXd& q, const Eigen::Ve
       }
       ++forward_count_;
 
-      // 比较都带 kTimeEps：next_sample_time_ 靠累加推进，末位误差会累积到 1e-17 量级，
-      // 用裸 >= 比较会让"本该到点"的那一拍偶尔被判成没到（保持晚一拍）。
+      // All comparisons use kTimeEps: next_sample_time_ advances by accumulation, and last-digit errors accumulate to the 1e-17 level;
+      // a bare >= comparison would occasionally judge a tick that "should have arrived" as not yet arrived (holding one tick too long).
       if (!has_hold_ || time + kTimeEps >= next_sample_time_) {
         if (has_delay_) {
           LookupDelayed(time, held_q_, held_dq_, held_tau_);
@@ -314,9 +314,9 @@ void FeedbackDelay::Apply(double time, const Eigen::VectorXd& q, const Eigen::Ve
           held_tau_ = tau;
         }
         if (has_hold_) {
-          // 相位用绝对时刻累加，保持相对发布栅格持续漂移（复现实测的 10/15 ms 混合
-          // 间隔）。若跨过多个周期（仿真时间被大步推进/发布节拍重对齐），只采一次并把
-          // 相位重置到当前，避免连续补采。
+          // The phase accumulates absolute times, keeping a continuous drift relative to the publish grid (reproducing the measured 10/15 ms mixed
+          // intervals). If several periods are crossed (sim time advanced in a big step / publish tick realigned), sample only once and
+          // reset the phase to now, to avoid consecutive catch-up samples.
           next_sample_time_ += hold_seconds_;
           if (time + kTimeEps >= next_sample_time_) {
             next_sample_time_ = time + hold_seconds_;
@@ -324,8 +324,8 @@ void FeedbackDelay::Apply(double time, const Eigen::VectorXd& q, const Eigen::Ve
         }
       }
 
-      // 自检：hold 不大于发布周期时等于每拍都刷新，保持不会生效。与 ApplyTorqueDelay
-      // 的 RK4 自检同样只报一次。
+      // Self-check: a hold not larger than the publish period means refreshing every tick, so the hold has no effect. Like ApplyTorqueDelay's
+      // RK4 self-check, it is reported only once.
       if (has_hold_ && !hold_warned_ && forward_count_ >= 64 && min_forward_dt_ >= hold_seconds_) {
         std::printf(
             "WARN: errors.feedback_hold_ms=%.3f 不大于反馈发布周期 %.3f ms，采样保持不会生效"
@@ -346,8 +346,8 @@ void FeedbackDelay::Apply(double time, const Eigen::VectorXd& q, const Eigen::Ve
 
 void SimErrorModel::Configure(const SimErrorOptions& options) {
   options_ = options;
-  // seed == 0 表示整体关闭：所有注入走早退分支，不产生任何数值改动（连 "+0.0"
-  // 这种会改动 -0.0 位模式的运算都不做），保证与改造前逐位一致。
+  // seed == 0 means fully disabled: all injections take the early-exit branch and produce no numeric change at all (not even operations like "+0.0"
+  // that would change the bit pattern of -0.0), guaranteeing bit-for-bit equality with the behavior before this change.
   enabled_ = options_.seed != 0;
 
   joint_errors_active_ =
@@ -389,9 +389,9 @@ void SimErrorModel::Init(std::size_t joint_count, const std::vector<int>& motor_
     return;
   }
 
-  // 常值误差的抽样顺序固定（零位 → 安装角 → 陀螺零偏 → 加计零偏 → 姿态误差）：
-  // 顺序变了就不再是同一台"个体"。多机用 seed_seq 把机器人序号混进种子，保证
-  // 6 台各不相同，且不会像 seed*100+index 那样在机器人数变多时撞车。
+  // The sampling order of constant errors is fixed (zero offset -> mounting angle -> gyro bias -> accel bias -> attitude error):
+  // if the order changed it would no longer be the same "individual". For multiple robots, seed_seq mixes the robot index into the seed, so
+  // the 6 robots all differ, and there are no collisions like seed*100+index would have when the robot count grows.
   std::seed_seq seq{options_.seed, seed_index};
   rng_.seed(seq);
   normal_.reset();
@@ -416,8 +416,8 @@ void SimErrorModel::Init(std::size_t joint_count, const std::vector<int>& motor_
   joint_pos_noise_.assign(joint_count_, 0.0);
   joint_vel_noise_.assign(joint_count_, 0.0);
 
-  // 延迟只认整数个仿真步：3 ms 在 dt=2 ms 的模型上只能取整到 4 ms，所以把实际
-  // 生效值放进 Summary()，启动日志里能直接看到，避免"配了没效果"的误判。
+  // Delays only accept an integer number of sim steps: 3 ms on a model with dt=2 ms can only be rounded to 4 ms, so the actual
+  // effective value is put into Summary() and can be seen directly in the startup log, avoiding the misjudgment "configured but no effect".
   if (options_.torque_delay_ms > 0.0 && timestep_ > 0.0) {
     const int steps = static_cast<int>(std::llround(options_.torque_delay_ms / 1000.0 / timestep_));
     torque_delay_.Init(steps, options_.drop_probability, options_.seed + seed_index);
@@ -434,12 +434,12 @@ void SimErrorModel::Init(std::size_t joint_count, const std::vector<int>& motor_
     warning_ += "errors.drop_probability 需要 torque_delay_ms > 0 才生效；";
   }
 
-  // 反馈上行：确定性时序量，不需要随机数，按秒配置后直接生效。hold 与发布周期的关系
-  // 只能在运行期观测（见 FeedbackDelay::Apply 的自检），这里不做判断。
+  // Feedback uplink: deterministic timing quantities, no random numbers needed; configured in seconds and effective directly. The relation between hold and the publish period
+  // can only be observed at runtime (see the self-check in FeedbackDelay::Apply); no check is done here.
   feedback_.Init(options_.feedback_hold_ms / 1000.0, options_.feedback_delay_ms / 1000.0);
 
-  // 指令延迟：同样按秒配置，**不取整到仿真步**——它作用在指令帧上，而指令是按时间到达的，
-  // 与 timestep 无关。
+  // Command delay: also configured in seconds, **not rounded to sim steps** -- it acts on command frames, and commands arrive by time,
+  // independent of timestep.
   command_delay_.Init(joint_count_, options_.command_delay_ms / 1000.0);
 }
 
@@ -485,8 +485,8 @@ std::string SimErrorModel::Summary() const {
 }
 
 void SimErrorModel::RefreshStepNoise(double time) {
-  // 按 d->time 键控：时间没变就直接复用 —— 同一步内 PD 与发布读到同一个编码器
-  // 采样，且暂停时每轮的 mj_forward 不会白吃随机数。
+  // Keyed by d->time: reuse directly when time hasn't changed -- within the same step PD and publishing read the same encoder
+  // sample, and mj_forward every round while paused doesn't waste random numbers.
   if (noise_valid_ && time == noise_time_) {
     return;
   }
@@ -525,7 +525,7 @@ void SimErrorModel::PerturbImu(double time, double* quat_xyzw, double* gyro, Eig
   }
   RefreshStepNoise(time);
 
-  // 陀螺/加计的真值都在机体系，先用安装角误差转到 IMU 系，再叠加零偏与白噪声。
+  // The true gyro/accel values are both in the body frame; first rotate into the IMU frame with the mounting angle error, then add bias and white noise.
   const Eigen::Vector3d gyro_meas =
       mount_quat_ * Eigen::Vector3d(gyro[0], gyro[1], gyro[2]) + gyro_bias_ + gyro_noise_;
   gyro[0] = gyro_meas.x();
@@ -534,7 +534,7 @@ void SimErrorModel::PerturbImu(double time, double* quat_xyzw, double* gyro, Eig
 
   acc = mount_quat_ * acc + acc_bias_ + acc_noise_;
 
-  // 姿态：安装角、AHRS 姿态估计误差与白噪声统一右乘（机体系），输出 (x,y,z,w)。
+  // Attitude: mounting angle, AHRS attitude estimate error and white noise are all right-multiplied (body frame); output (x,y,z,w).
   const Eigen::Vector4d raw(quat_xyzw[0], quat_xyzw[1], quat_xyzw[2], quat_xyzw[3]);
   Eigen::Quaterniond q_true(raw[3], raw[0], raw[1], raw[2]);
   if (q_true.norm() < 1.0e-9) {
@@ -553,8 +553,8 @@ void SimErrorModel::ApplyTorqueDelay(mjData* data) {
     return;
   }
 
-  // 自检：延迟按"整数个仿真步"实现，前提是每个 mj_step 恰好触发一次控制回调。
-  // RK4 积分器每步会触发 4 次，实际延迟会变成配置值的 4 倍；这里只报一次。
+  // Self-check: delays are implemented as "an integer number of sim steps", which presumes exactly one control callback per mj_step.
+  // The RK4 integrator triggers 4 per step, so the actual delay would become 4x the configured value; reported only once here.
   if (!timestep_warned_ && timestep_ > 0.0) {
     if (check_time_valid_) {
       const double dt = data->time - check_time_;
@@ -577,7 +577,7 @@ void SimErrorModel::ApplyFeedbackDelay(double time, const Eigen::VectorXd& q,
                                        const Eigen::VectorXd& dq, const Eigen::VectorXd& tau,
                                        Eigen::VectorXd& q_out, Eigen::VectorXd& dq_out,
                                        Eigen::VectorXd& tau_out) {
-  // 关闭时不必走 FeedbackDelay 的分支：直接拷贝，保持"零配置逐位一致"。
+  // When disabled there is no need to go through FeedbackDelay's branch: copy directly, keeping "zero config is bit-for-bit identical".
   if (!enabled_ || feedback_.bypass()) {
     q_out = q;
     dq_out = dq;
@@ -589,7 +589,7 @@ void SimErrorModel::ApplyFeedbackDelay(double time, const Eigen::VectorXd& q,
 
 void SimErrorModel::ApplyCommandDelay(double time, const std::vector<SimJointCommand>& fresh,
                                       std::vector<SimJointCommand>& out) {
-  // 关闭时不必走 CommandDelay 的分支：直接拷贝，保持"零配置逐位一致"。
+  // When disabled there is no need to go through CommandDelay's branch: copy directly, keeping "zero config is bit-for-bit identical".
   if (!enabled_ || command_delay_.bypass()) {
     out = fresh;
     return;

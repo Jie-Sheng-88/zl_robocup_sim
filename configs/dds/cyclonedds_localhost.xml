@@ -7,8 +7,8 @@
     Use this mode when the robot process should be visible only to ROS nodes on
     the same host. The ROS domain id is still selected by ROS_DOMAIN_ID.
 
-    2026-11-04：副本自 zl_robot/config/cyclonedds_localhost.xml（zl_robot 解绑后仓库自带，
-    供 start_brain_multi.sh 等本机联调画像使用）。语义需与同事仓库保持一致。
+    2026-11-04: copied from zl_robot/config/cyclonedds_localhost.xml (bundled in this repo after decoupling from zl_robot,
+    used by local integration profiles such as start_brain_multi.sh). Semantics must stay consistent with the colleagues' repo.
   -->
   <Domain Id="any">
     <General>

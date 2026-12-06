@@ -1,9 +1,9 @@
-# Tienkung 配置命令：把指定关节当前位置设置为电机内部零点。
-# timeout_sec <= 0 时由 robot_driver 使用默认超时时间。
+# Tienkung configuration command: set the specified joint's current position as the motor's internal zero point.
+# When timeout_sec <= 0, robot_driver uses the default timeout.
 string joint_name
 float32 timeout_sec
 ---
-# feedback_code 为厂家设置零点反馈码。
+# feedback_code is the vendor's zero-setting feedback code.
 bool success
 string message
 uint16 motor_id

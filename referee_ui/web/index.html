@@ -32,7 +32,7 @@
   .chip.on i { background: var(--green); box-shadow: 0 0 8px #39c46f88; }
   .chip.off i { background: var(--red); }
   .chip b { color: var(--text); font-variant-numeric: tabular-nums; }
-  /* 整页一屏：顶部信息条 + 左侧场地 + 右侧控制列 */
+  /* Whole page on one screen: top info bar + field on the left + control column on the right */
   main {
     flex: 1; min-height: 0; padding: 10px; display: grid; gap: 10px;
     grid-template-columns: minmax(360px, 1.45fr) minmax(380px, 1fr);
@@ -42,7 +42,7 @@
     grid-column: 1 / -1; min-height: 0; display: grid; gap: 10px;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, .85fr) minmax(0, 1fr);
   }
-  /* 顶栏三卡等高，内容垂直居中，避免下方大片悬空 */
+  /* The three top-bar cards have equal height, content vertically centered, avoiding large empty areas below */
   .topbar .card { justify-content: center; }
   .side { min-height: 0; display: grid; gap: 10px; grid-template-rows: auto auto minmax(0, 1fr); }
   .card {
@@ -83,11 +83,11 @@
   .hint.err { color: var(--red); }
   .hint.ok { color: var(--green); }
   .hint:empty { display: none; }
-  /* 行内复选标签（就位闸门开关等） */
+  /* Inline checkbox label (in-position gate switch, etc.) */
   .chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--dim); cursor: pointer; }
   .stage { color: var(--orange); font-size: 11.5px; margin: 6px 0 0; }
   .stage:empty { display: none; }
-  /* 说明折叠：默认收起，展开后不影响主控区布局 */
+  /* Collapsible help: collapsed by default; expanding it doesn't affect the main control layout */
   details.tip { margin-top: 6px; font-size: 11.5px; color: var(--dim); }
   details.tip summary { cursor: pointer; color: #71839a; outline: none; }
   details.tip p { margin: 5px 0 0; }
@@ -99,7 +99,7 @@
   .warnbox { color: var(--orange); }
   .rdot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--red); flex: none; }
   .rdot.on { background: var(--green); box-shadow: 0 0 8px #39c46f88; }
-  /* 在线列表：多台并排 chip，详情（消息名/包数/地址）走 hover title */
+  /* Online list: robots side by side as chips; details (message name/packet count/address) go in the hover title */
   #robot-rows {
     flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 8px;
@@ -112,7 +112,7 @@
   .rchip.dim { color: var(--dim); opacity: .7; }
   .rchip b { font-weight: 600; }
   .rchip .age { color: var(--dim); font-size: 11.5px; margin-left: auto; }
-  /* 判罚一键网格：类型标签 + 我方/对手 两列 */
+  /* One-click penalty grid: type label + our side / opponent columns */
   .fk-grid {
     display: grid; grid-template-columns: 66px minmax(0, 1fr) minmax(0, 1fr);
     gap: 5px; margin-top: 7px; align-items: center;
@@ -127,7 +127,7 @@
   #sub-btns button { font-size: 12px; padding: 5px 4px; }
   button:disabled { opacity: .38; cursor: not-allowed; }
   button:disabled:hover { border-color: var(--line); }
-  /* 场地位置：画布撑满卡片剩余高度 */
+  /* Field position: canvas fills the remaining height of the card */
   .field-card { overflow: hidden; }
   .field-wrap { position: relative; flex: 1; min-height: 0; }
   #field-canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; background: #0b1016; }
@@ -135,13 +135,13 @@
   .legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
   .pos-summary { margin-left: auto; font-variant-numeric: tabular-nums; }
-  /* 全页说明弹层 */
+  /* Full-page help overlay */
   .overlay { position: fixed; inset: 0; z-index: 50; display: none; padding: 24px; overflow: auto; background: #05080ccc; }
   .overlay.show { display: block; }
   .help-box { max-width: 780px; margin: 6vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   .help-box h3 { margin: 0 0 10px; font-size: 14px; }
   .help-box p { margin: 6px 0; color: var(--dim); font-size: 13px; }
-  /* 窄屏回退：恢复为单列可滚动，避免控件被裁 */
+  /* Narrow-screen fallback: back to a single scrollable column, so controls aren't clipped */
   @media (max-width: 1080px) {
     body { overflow: auto; height: auto; }
     main { grid-template-columns: 1fr; grid-template-rows: none; }
@@ -168,7 +168,7 @@
 </header>
 
 <main>
-  <!-- 顶部信息条：比赛状态 / 时钟 / 比分 -->
+  <!-- Top info bar: match state / clock / score -->
   <div class="topbar">
     <section class="card">
       <h2 title="手动指定即退出自动时间线">比赛状态</h2>
@@ -224,7 +224,7 @@
     </section>
   </div>
 
-  <!-- 实机场地位置（占据左侧主区） -->
+  <!-- Real-robot field positions (occupies the main area on the left) -->
   <section class="card field-card">
     <h2>场地位置（各 NX pose_reporter UDP 3940 · 10 Hz）</h2>
     <div class="field-wrap"><canvas id="field-canvas"></canvas></div>
@@ -244,7 +244,7 @@
     </details>
   </section>
 
-  <!-- 右侧控制列：开球判罚 / 罚下 / 在线状态 -->
+  <!-- Right control column: kick-off and penalties / player penalties / online status -->
   <div class="side">
     <section class="card">
       <h2>出界判罚（点一下设判罚，再手动推进）</h2>
@@ -313,18 +313,18 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-let S = null;              // 最近一次快照
-let lastOk = 0;            // 最近一次轮询成功时间
-let penBuilt = 0;          // 罚下复选已构建的 players_per_team
+let S = null;              // most recent snapshot
+let lastOk = 0;            // time of the most recent successful poll
+let penBuilt = 0;          // players_per_team for which the penalty checkboxes were built
 
 // ---------------------------------------------------------------------
-// DOM 写入工具：面板每 500ms 全量刷新，若每次都无条件写 innerHTML /
-// value / className，会触发大量重排并打断正在操作的控件（下拉回弹、
-// 勾选跳变、hover 提示丢失），所以统一“值变了才写”。
+// DOM write helpers: the panel fully refreshes every 500ms; unconditionally writing innerHTML /
+// value / className every time would trigger lots of reflows and interrupt controls being operated (dropdowns snapping back,
+// checkboxes flipping, hover tooltips lost), so everything follows "only write when the value changed".
 // ---------------------------------------------------------------------
-const REQ_TIMEOUT = 1500;  // 单请求超时（ms）
-const UI_HOLD = 800;       // 用户刚动过的控件，这段窗口内不用快照回写
-const uiHold = {};         // 控件 id -> 回写解禁时间戳
+const REQ_TIMEOUT = 1500;  // per-request timeout (ms)
+const UI_HOLD = 800;       // controls the user just touched are not overwritten from the snapshot within this window
+const uiHold = {};         // control id -> timestamp when write-back is allowed again
 
 function setText(id, val) {
   const el = $(id);
@@ -332,7 +332,7 @@ function setText(id, val) {
   if (el && el.textContent !== s) el.textContent = s;
 }
 
-function setChip(id, on) {          // on = true / false / null(中性灰)
+function setChip(id, on) {          // on = true / false / null (neutral gray)
   const el = $(id);
   const cls = "chip" + (on === null ? "" : on ? " on" : " off");
   if (el && el.className !== cls) el.className = cls;
@@ -345,7 +345,7 @@ function toggleCls(el, cls, on) {
 function noteUiEdit(id) { uiHold[id] = Date.now() + UI_HOLD; }
 function uiBusy(id) { return (uiHold[id] || 0) > Date.now(); }
 
-// 下拉：聚焦中或刚被用户改过时不用快照回写，避免选择被弹回
+// Dropdowns: don't write back from the snapshot while focused or just changed by the user, so the selection doesn't snap back
 function setSelectValue(el, val) {
   const s = String(val);
   if (document.activeElement === el || uiBusy(el.id) || el.value === s) return;
@@ -358,7 +358,7 @@ function setInputValue(el, val) {
   el.value = s;
 }
 
-// 带超时的 fetch：单个请求挂住不能把整条轮询链拖死
+// fetch with timeout: a single hanging request must not stall the whole polling chain
 async function fetchJson(url, init) {
   const ac = new AbortController();
   const tm = setTimeout(() => ac.abort(), REQ_TIMEOUT);
@@ -388,8 +388,8 @@ async function post(body, msgId) {
   } catch (e) {
     setMsg("请求失败: " + e, true, msgId);
   }
-  // 这里只能做一次性刷新：调 poll() 会再起一条永不停止的轮询链，
-  // 点几次按钮就多出几倍请求量（旧版越用越卡的直接原因）。
+  // Only a one-shot refresh is allowed here: calling poll() would start another never-ending polling chain,
+  // multiplying the request volume with every button click (the direct cause of the old version getting slower the more it was used).
   refreshSnapshot();
 }
 
@@ -400,7 +400,7 @@ function setMsg(text, isErr, msgId) {
 }
 
 function buildStatic() {
-  // 状态按钮
+  // State buttons
   const box = $("state-btns");
   box.innerHTML = "";
   Object.entries(STATE_LABELS).forEach(([v, label]) => {
@@ -410,7 +410,7 @@ function buildStatic() {
     b.onclick = () => post({cmd: "patch", patch: {state: Number(v)}});
     box.appendChild(b);
   });
-  // 二级状态下拉
+  // Secondary state dropdown
   const sec = $("secondary");
   sec.innerHTML = "";
   Object.entries(SEC2_LABELS).forEach(([v, label]) => {
@@ -422,7 +422,7 @@ function buildStatic() {
     noteUiEdit("secondary");
     post({cmd: "patch", patch: {secondary_state: Number(sec.value)}});
   };
-  // 子状态下拉
+  // Sub-state dropdown
   const sub = $("sub");
   sub.innerHTML = "";
   Object.entries(SUB_LABELS).forEach(([v, label]) => {
@@ -434,7 +434,7 @@ function buildStatic() {
     noteUiEdit("sub");
     post({cmd: "patch", patch: {secondary_sub: Number(sub.value)}});
   };
-  // 一键判罚网格：每行一类判罚，左列我方发球、右列对手发球（点击即下发时序）
+  // One-click penalty grid: one penalty type per row, left column our kick, right column opponent kick (clicking sends the timing sequence)
   const FK_ROWS = [[7, "角球"], [9, "界外球"], [8, "球门球"],
                    [4, "直接任意球"], [5, "间接任意球"], [6, "点球"]];
   const fkGrid = $("fk-grid");
@@ -466,7 +466,7 @@ function buildStatic() {
       fkGrid.appendChild(b);
     });
   });
-  // 子状态手动推进（不自动计时）
+  // Manual sub-state advance (no automatic timing)
   const subBox = $("sub-btns");
   subBox.innerHTML = "";
   [[0, "STOP"], [1, "GET_READY"], [2, "SET"]].forEach(([v, label]) => {
@@ -476,7 +476,7 @@ function buildStatic() {
     b.onclick = () => post({cmd: "patch", patch: {secondary_sub: v}}, "fk-msg");
     subBox.appendChild(b);
   });
-  // 按钮绑定
+  // Button bindings
   $("secs-apply").onclick = () => post({cmd: "patch", patch: {secs_remaining: Number($("secs").value)}});
   document.querySelectorAll("button[data-secs]").forEach((b) => {
     b.onclick = () => {
@@ -538,10 +538,10 @@ function buildPenalties(n) {
 
 function render() {
   if (!S) return;
-  // 就位闸门已等待秒数（null = 未挂起）
+  // Seconds the in-position gate has been waiting (null = not waiting)
   const grElapsed = (S.goal_ready_elapsed === null || S.goal_ready_elapsed === undefined)
     ? 0 : S.goal_ready_elapsed;
-  // 连接与开关
+  // Connection and switches
   setChip("chip-conn", Date.now() - lastOk < 2500);
   setChip("chip-enabled", S.enabled);
   setChip("chip-auto", S.auto);
@@ -550,15 +550,15 @@ function render() {
   setText("v-sent", S.sent_count);
   setText("v-target", S.target);
 
-  // 状态按钮高亮
+  // State button highlight
   document.querySelectorAll("#state-btns button").forEach((b) => {
     toggleCls(b, "active", Number(b.dataset.state) === S.state);
   });
 
-  // 时钟输入（聚焦中不回写，避免打断输入）
+  // Clock input (no write-back while focused, to avoid interrupting typing)
   setInputValue($("secs"), S.secs_remaining);
 
-  // 开球队伍（选项依赖队伍号，首次构建）
+  // Kick-off team (options depend on team numbers; built the first time)
   const ko = $("kickoff");
   if (ko.options.length === 0) {
     const mk = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; ko.appendChild(o); };
@@ -572,7 +572,7 @@ function render() {
     post({cmd: "patch", patch: {kick_off_team: Number(ko.value)}});
   };
 
-  // 二级状态与子状态
+  // Secondary state and sub-state
   setSelectValue($("secondary"), S.secondary_state);
   const showSub = S.secondary_state >= 4;
   const subEl = $("sub");
@@ -580,7 +580,7 @@ function render() {
   if (subEl.style.display !== wantDisplay) subEl.style.display = wantDisplay;
   if (showSub) setSelectValue(subEl, S.secondary_sub);
 
-  // 时序进行提示
+  // Timing-in-progress hint
   let stage = "";
   if (S.goal_ready_waiting) {
     stage = "进球重开：READY 挂起等就位（" + grElapsed +
@@ -600,7 +600,7 @@ function render() {
   }
   setText("stage-info", stage);
 
-  // 判罚进行中：高亮当前判罚与子状态，并启用控件
+  // Penalty in progress: highlight the current penalty and sub-state, and enable the controls
   const penLive = S.secondary_state >= 4;
   const autoLive = S.freekick_stage !== null && S.freekick_stage !== undefined;
   document.querySelectorAll("#fk-grid button").forEach((b) => {
@@ -610,16 +610,16 @@ function render() {
   });
   document.querySelectorAll("#sub-btns button").forEach((b) => {
     toggleCls(b, "active", penLive && Number(b.dataset.sub) === S.secondary_sub);
-    const dis = !penLive || autoLive;      // 外部自动时序在跑时禁用手动推进
+    const dis = !penLive || autoLive;      // disable manual advance while the external automatic timing is running
     if (b.disabled !== dis) b.disabled = dis;
   });
   if ($("fk-end").disabled !== !penLive) $("fk-end").disabled = !penLive;
 
-  // 比分
+  // Score
   setText("score-our", S.our_score);
   setText("score-opp", S.opp_score);
 
-  // 进球重开就位闸门：开关回写 + 等待状态 + 放行按钮可用性
+  // Goal-restart in-position gate: switch write-back + waiting state + release button availability
   const grWait = $("gr-wait");
   if (!uiBusy("gr-wait")) {
     const want = !!S.wait_goal_ready;
@@ -637,10 +637,10 @@ function render() {
   }
   setText("gr-state", grTxt);
 
-  // 实机在线状态（robots = robot_watch.RobotWatch 快照；null = 监视未启用）
+  // Real-robot online status (robots = robot_watch.RobotWatch snapshot; null = monitoring disabled)
   renderRobots(S.robots);
 
-  // 罚下（刚点过的 800ms 内不回写，避免勾选被旧快照弹回）
+  // Player penalties (no write-back within 800ms of a click, so checkboxes aren't flipped back by an old snapshot)
   if (penBuilt !== S.players_per_team) buildPenalties(S.players_per_team);
   ["our", "opp"].forEach((side) => {
     const set = new Set(side === "our" ? S.penalize_our_players : S.penalize_opp_players);
@@ -652,10 +652,10 @@ function render() {
   });
 }
 
-// 实机在线列表：增量更新。旧版每 500ms 重建整个 innerHTML，会让 hover 提示
-// 闪烁、列表重排，并丢失鼠标所在行。
+// Real-robot online list: incremental updates. The old version rebuilt the whole innerHTML every 500ms, which made hover tooltips
+// flicker, reordered the list, and lost the row under the mouse.
 let robotsDom = null;      // key "team-player" -> {wrap, dot, name, age}
-let robotsHint = null;     // 当前展示的提示节点（null = 正在展示机器人块）
+let robotsHint = null;     // currently displayed hint node (null = showing the robot chips)
 
 function showRobotsHint(text) {
   const rbox = $("robot-rows");
@@ -686,7 +686,7 @@ function renderRobots(rs) {
   }
   setChip("chip-robots", rs.online === rs.total);
   setText("v-robots", rs.online + "/" + rs.total);
-  if (robotsHint) {                       // 从提示态切回列表态
+  if (robotsHint) {                       // switch from the hint state back to the list state
     rbox.innerHTML = "";
     robotsHint = null;
     robotsDom = null;
@@ -741,20 +741,20 @@ async function refreshSnapshot() {
   }
 }
 
-// 单链轮询：post() 只调 refreshSnapshot()，这里始终只有一条 setTimeout 循环；
-// 页面切到后台时降频，避免无谓占用 WSL2 localhost 中继与 CPU。
+// Single-chain polling: post() only calls refreshSnapshot(), so there is always exactly one setTimeout loop here;
+// polling slows down when the page goes to the background, avoiding needless use of the WSL2 localhost relay and CPU.
 async function poll() {
   if (!document.hidden) await refreshSnapshot();
   setTimeout(poll, document.hidden ? 1500 : 500);
 }
 
 // =====================================================================
-// 场地位置：/api/poses（PoseWatch 快照，独立 5 Hz 轮询，不干扰裁判控件）
+// Field positions: /api/poses (PoseWatch snapshot, polled separately at 5 Hz, not interfering with the referee controls)
 // =====================================================================
 const FIELD_DEFAULT = [14.0, 8.5, 2.1, 2.6, 1.5, 3.0, 5.8, 1.0, 4.0];
 const TRAIL_MS = 3000;
-let P = null;                 // 最近一次 /api/poses
-const trails = new Map();     // "team-player" -> [{x,y,t}]，t = performance.now()
+let P = null;                 // most recent /api/poses
+const trails = new Map();     // "team-player" -> [{x,y,t}], t = performance.now()
 
 function fieldDims() {
   if (P && Array.isArray(P.field) && P.field.length >= 9) return P.field;
@@ -767,7 +767,7 @@ function updateTrails(list, now) {
   list.forEach((r) => {
     const key = r.team + "-" + r.player;
     seen.add(key);
-    if (!r.online) return;                     // 离线不再延展，旧尾迹自然过期
+    if (!r.online) return;                     // offline robots no longer extend; old trails expire naturally
     const arr = trails.get(key) || [];
     const last = arr[arr.length - 1];
     if (!last || Math.hypot(r.x - last.x, r.y - last.y) > 0.02) {
@@ -782,10 +782,10 @@ function updateTrails(list, now) {
 function drawPositions() {
   const cv = $("field-canvas");
   if (!cv) return;
-  // 设备像素比封顶 2：高分屏（dpr=3）下像素量翻 2.25 倍，WSL2 里每帧
-  // 清屏 + 重绘的开销都落在浏览器合成线程上，而 2x 对场地线条已足够。
+  // Device pixel ratio capped at 2: on high-DPI screens (dpr=3) the pixel count grows 2.25x, and in WSL2 every frame's
+  // clear + redraw cost lands on the browser compositor thread, while 2x is already enough for field lines.
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  // 画布尺寸完全由 flex 容器决定（CSS 绝对定位 inset:0），这里只读不写回
+  // Canvas size is determined entirely by the flex container (CSS absolute positioning inset:0); only read here, never written back
   const cssW = cv.clientWidth || 640;
   const cssH = cv.clientHeight || 320;
   const pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
@@ -798,7 +798,7 @@ function drawPositions() {
   const L = fd[0], W = fd[1], penaltyDist = fd[2], goalW = fd[3], circleR = fd[4];
   const paL = fd[5], paW = fd[6], gaL = fd[7], gaW = fd[8];
   const pad = 22;
-  // 视野含场外 1.5 m 待命/入场区（与后端越界容差一致），避免边线外机器人被裁
+  // The view includes the 1.5 m off-field standby/entry zone (consistent with the backend's out-of-bounds tolerance), so robots outside the sideline aren't clipped
   const margin = 1.5;
   const scale = Math.min((cssW - pad * 2) / (L + 2 * margin),
                          (cssH - pad * 2) / (W + 2 * margin));
@@ -808,7 +808,7 @@ function drawPositions() {
   const rect = (x0, y0, x1, y1) =>
     ctx.strokeRect(SX(x0), SY(y1), (x1 - x0) * scale, (y1 - y0) * scale);
 
-  // 底色 + 白线场地
+  // Background + white-line field
   ctx.fillStyle = "#122019";
   ctx.fillRect(SX(-L / 2), SY(W / 2), L * scale, W * scale);
   ctx.strokeStyle = "#dfe8f2";
@@ -821,14 +821,14 @@ function drawPositions() {
   ctx.beginPath(); ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
   ctx.fillStyle = "#dfe8f2"; ctx.fill();
   [-1, 1].forEach((s) => {
-    rect(s * L / 2, -paW / 2, s * (L / 2 - paL), paW / 2);           // 禁区
-    rect(s * L / 2, -gaW / 2, s * (L / 2 - gaL), gaW / 2);           // 球门区
+    rect(s * L / 2, -paW / 2, s * (L / 2 - paL), paW / 2);           // penalty area
+    rect(s * L / 2, -gaW / 2, s * (L / 2 - gaL), gaW / 2);           // goal area
     ctx.beginPath();
-    ctx.arc(SX(s * (L / 2 - penaltyDist)), cy, 2.2, 0, Math.PI * 2); // 罚球点
+    ctx.arc(SX(s * (L / 2 - penaltyDist)), cy, 2.2, 0, Math.PI * 2); // penalty mark
     ctx.fill();
     ctx.strokeStyle = "#9fb0c4";
     const gx = s > 0 ? SX(L / 2) : SX(-L / 2) - 0.7 * scale;
-    ctx.strokeRect(gx, SY(goalW / 2), 0.7 * scale, goalW * scale);    // 球门（场地外）
+    ctx.strokeRect(gx, SY(goalW / 2), 0.7 * scale, goalW * scale);    // goal (outside the field)
     ctx.strokeStyle = "#dfe8f2";
   });
 
@@ -845,7 +845,7 @@ function drawPositions() {
   const now = performance.now();
   updateTrails(list, now);
 
-  // 尾迹（按队伍颜色，只画仍在快照里的机器人）
+  // Trails (in team colors; only for robots still in the snapshot)
   list.forEach((r) => {
     const arr = trails.get(r.team + "-" + r.player) || [];
     if (arr.length < 2) return;
@@ -862,7 +862,7 @@ function drawPositions() {
     ctx.restore();
   });
 
-  // 球：取接收年龄最小的一台机器人的信念
+  // Ball: take the belief of the robot with the smallest receive age
   const ballRow = list.filter((r) => r.ball)
     .sort((a, b) => a.age_sec - b.age_sec)[0];
   if (ballRow) {
@@ -876,8 +876,8 @@ function drawPositions() {
     ctx.restore();
   }
 
-  // 机器人：箭头颜色 = 队伍（我方青 / 对手品红），异常用红环 + 红字
-  const labels = [];                       // 已占用的标签包围盒，用于简易避让
+  // Robots: arrow color = team (ours cyan / opponent magenta); anomalies get a red ring + red text
+  const labels = [];                       // bounding boxes of labels already placed, for simple collision avoidance
   list.forEach((r) => {
     const px = SX(r.x), py = SY(r.y);
     const bad = r.unlocalized || !r.valid;
@@ -887,7 +887,7 @@ function drawPositions() {
     ctx.save();
     ctx.globalAlpha = r.fresh ? 1 : 0.45;
     ctx.translate(px, py);
-    ctx.rotate(-r.theta);                       // 屏幕 y 翻转，角度取负
+    ctx.rotate(-r.theta);                       // screen y is flipped, so negate the angle
     ctx.beginPath();
     ctx.moveTo(11, 0);
     ctx.lineTo(-7, 7);
@@ -919,7 +919,7 @@ function drawPositions() {
     ctx.textAlign = "center";
     ctx.fillStyle = bad ? "#e05c5c" : col;
     ctx.globalAlpha = r.fresh ? 1 : 0.7;
-    // 标签避让：优先箭头正上/正下，冲突时继续上下错位
+    // Label avoidance: prefer directly above/below the arrow; on conflict keep staggering up and down
     const halfW = ctx.measureText(tag).width / 2 + 2;
     let labelY = py + 24;
     for (const cand of [py - 17, py + 24, py - 31, py + 38, py - 45]) {
@@ -958,7 +958,7 @@ function renderPoses() {
 }
 
 async function pollPoses() {
-  if (!document.hidden) {              // 后台标签页不拉数据
+  if (!document.hidden) {              // background tabs don't fetch data
     try {
       P = await fetchJson("/api/poses");
     } catch (e) {
@@ -969,8 +969,8 @@ async function pollPoses() {
   setTimeout(pollPoses, document.hidden ? 1000 : 250);
 }
 
-// rAF 合并：ResizeObserver 与 resize 可能连续触发，合并成一帧只重绘一次，
-// 也避免“改 canvas 尺寸 → 容器变化 → 再触发观测”的回环抖动。
+// rAF coalescing: ResizeObserver and resize may fire in a row; coalesce into a single redraw per frame,
+// and also avoid the feedback jitter of "change canvas size -> container changes -> observer fires again".
 let drawRaf = 0;
 function scheduleDraw() {
   if (drawRaf) return;
@@ -978,18 +978,18 @@ function scheduleDraw() {
 }
 
 window.addEventListener("resize", scheduleDraw);
-// 容器高度随窗口/列宽变化（而非仅窗口 resize），用 ResizeObserver 跟随重绘
+// The container height changes with the window/column width (not only on window resize), so ResizeObserver is used to follow and redraw
 if (window.ResizeObserver) {
   const wrap = document.querySelector(".field-wrap");
   if (wrap) new ResizeObserver(scheduleDraw).observe(wrap);
 }
 
-// 回到前台立即补一次快照（轮询在后台是降频的）
+// Fetch a snapshot immediately when returning to the foreground (polling is slowed down in the background)
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshSnapshot();
 });
 
-// 全页说明弹层
+// Full-page help overlay
 $("help-btn").onclick = () => $("help").classList.add("show");
 $("help-close").onclick = () => $("help").classList.remove("show");
 $("help").onclick = (e) => { if (e.target.id === "help") $("help").classList.remove("show"); };

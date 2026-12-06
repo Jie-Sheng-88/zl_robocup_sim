@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""六机仿真立起：ready → reload（回到初始站立位姿）→ walk → 等 RL_ACTIVE 且 alt≥阈值。
+"""Six-robot sim stand-up: ready -> reload (back to the initial standing pose) -> walk -> wait for RL_ACTIVE and alt >= threshold.
 
-运行在域 10（sim / zl 同域），由 `robocup_sim standup` 调用。只依赖 robot_interfaces /
-yesense_interface 与 std_srvs，不依赖旧 joint_test 脚本。
+Runs in domain 10 (sim / zl in the same domain), invoked by `robocup_sim standup`. Only depends on robot_interfaces /
+yesense_interface and std_srvs, not on the old joint_test scripts.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 
-from geometry_msgs.msg import Twist  # noqa: F401  (类型支持预加载)
+from geometry_msgs.msg import Twist  # noqa: F401  (preload type support)
 from robot_interfaces.msg import RobotIntent, RobotState
 from std_srvs.srv import Trigger
 from yesense_interface.msg import NavAll
@@ -107,7 +107,7 @@ class Standup(Node):
             if st < READY:
                 self.send_status(r, "ready")
                 continue
-            # READY / RL_STANDBY / RL_ACTIVE 但 alt 不足：重载到初始站立位姿再 walk。
+            # READY / RL_STANDBY / RL_ACTIVE but alt too low: reload to the initial standing pose, then walk.
             if now - self.last_reload[r] > 5.0 and self.reloaded[r] < 3:
                 self.call_reload(r)
             self.send_status(r, "walk")

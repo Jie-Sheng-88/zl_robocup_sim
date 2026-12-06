@@ -1,4 +1,4 @@
-# zl_interfaces 冻结快照的来源（由 scripts/ref/sync_zl_interfaces.sh --apply 维护）
+# Source of the zl_interfaces frozen snapshot (maintained by scripts/ref/sync_zl_interfaces.sh --apply)
 repo: https://github.com/zhoujiechj/zl_robot
 branch: main
 commit: 75ef42422461e1fbd1000f0692728f1b7f5d2db9

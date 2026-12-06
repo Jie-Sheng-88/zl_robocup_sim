@@ -66,8 +66,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   DEPENDENCIES builtin_interfaces std_msgs action_msgs
 )
 
-# ROS 2 Humble 的 interface CLI 固定从 share/<package>/msg 查找 .msg 源文件。
-# 保留源码子目录组织，同时安装一份扁平化消息定义供 CLI 展示。
+# The ROS 2 Humble interface CLI always looks up .msg sources in share/<package>/msg.
+# Keep the source subdirectory layout, and also install a flattened copy of the message definitions for the CLI to display.
 install(DIRECTORY msg/tool_control/
   DESTINATION share/${PROJECT_NAME}/msg
   FILES_MATCHING PATTERN "*.msg"

@@ -1,5 +1,5 @@
-# Mix CANFD 配置命令：按关节名查询当前状态。
-# timeout_sec <= 0 时由 robot_driver 使用默认超时时间。
+# Mix CANFD configuration command: query the current state by joint name.
+# When timeout_sec <= 0, robot_driver uses the default timeout.
 string joint_name
 float32 timeout_sec
 ---

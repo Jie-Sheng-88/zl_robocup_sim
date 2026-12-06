@@ -1,8 +1,8 @@
-# Encos 低频维护命令：把指定电机当前位置设置为电机内部零点。
+# Encos low-frequency maintenance command: set the specified motor's current position as its internal zero point.
 string joint_name
 float32 timeout_sec
 ---
-# feedback_code 为厂家设置零点反馈码。
+# feedback_code is the vendor's zero-setting feedback code.
 bool success
 string message
 uint16 motor_id

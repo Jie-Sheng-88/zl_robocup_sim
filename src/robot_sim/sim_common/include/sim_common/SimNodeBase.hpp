@@ -16,80 +16,80 @@
 
 namespace sim_common {
 
-// 仿真节点通用构造参数。模型无关部分（生命周期/话题/节奏）由 SimNodeBase
-// 处理，各机器人特有逻辑（电机表、控制器、附加场景）留在派生类。
+// Common construction parameters for sim nodes. Model-independent parts (lifecycle/topics/timing) are handled by SimNodeBase;
+// robot-specific logic (motor table, controller, additional scene) stays in derived classes.
 struct SimNodeOptions {
-  SimRosNodeOptions ros;  // 节点名、关节名列表、JointStates 布局、状态消息
-  // 初始关节位置（控制名顺序）。为空 = 全部关节从 0 位开始（人形路径）；
-  // 非空 = 按名称设置并清零速度（狗形路径）。
+  SimRosNodeOptions ros;  // node name, joint name list, JointStates layout, status message
+  // Initial joint positions (control-name order). Empty = all joints start at 0 (humanoid path);
+  // non-empty = set by name and zero the velocities (quadruped path).
   std::vector<double> initial_joint_positions;
   MjInterfaceConfig mj_config;
 };
 
-// SimNodeBase = MujocoSimBase（物理/渲染生命周期）+ SimRosNodeBase（ROS 通信层）。
+// SimNodeBase = MujocoSimBase (physics/render lifecycle) + SimRosNodeBase (ROS communication layer).
 //
-// 已由基类实现：Start/RunRosExecutor/executor 线程样板、初始位姿、模型接口
-// 初始化、跟踪相机（含深度相机）、200 Hz JointStates/NavAll 发布节奏、
-// 相机图像发布。派生类只需实现 ComputeControl()（每个仿真步写入 d->ctrl），
-// 并按需重写 HandleInterfaceReady()（模型加载后的附加查表）和
-// PublishExtra()（200 Hz 发布块内的附加发布，如足球目标点）。
+// Already implemented by the base classes: Start/RunRosExecutor/executor thread boilerplate, initial pose, model interface
+// initialization, tracking camera (including depth camera), 200 Hz JointStates/NavAll publish timing,
+// camera image publishing. Derived classes only need to implement ComputeControl() (writes d->ctrl every sim step),
+// and override HandleInterfaceReady() (extra lookups after model load) and
+// PublishExtra() (extra publishing inside the 200 Hz publish block, e.g. the ball target point) as needed.
 class SimNodeBase : public MujocoSimBase, public SimRosNodeBase {
  public:
   SimNodeBase(const SimNodeOptions& opts,
               const rclcpp::NodeOptions& node_options = rclcpp::NodeOptions());
   ~SimNodeBase() override;
 
-  // 单独启动 ROS executor 线程，必须在 std::make_shared 之后调用，
-  // 确保 enable_shared_from_this 已就绪。
+  // Starts the ROS executor thread separately; must be called after std::make_shared,
+  // to ensure enable_shared_from_this is ready.
   void Start();
 
  protected:
-  // MuJoCo 生命周期钩子：由基类实现。
+  // MuJoCo lifecycle hooks: implemented by the base class.
   void InitRobotState(mjData* d) override;
   void InitInterface() override;
   void InitCamera() override;
   void Cleanup() override;
   void ExchangeMessages(double sync_sim) override;
-  // 每步写 d->ctrl 之后的单点后处理：施加 errors.delay_ms 的执行延迟。
+  // Single post-processing point after d->ctrl is written each step: applies the errors.delay_ms actuation delay.
   void PostComputeControl(const mjModel* m, mjData* d) override;
 
-  // MuJoCo 控制回调：每个仿真步根据缓存的关节命令写入 d->ctrl。
-  // 各机器人控制律差异较大（电机表/限幅/消费路径），留给派生类实现。
+  // MuJoCo control callback: writes d->ctrl every sim step from the cached joint commands.
+  // Control laws differ a lot between robots (motor table/limits/consumption path), so they are left to derived classes.
   void ComputeControl(const mjModel* m, mjData* d) override = 0;
 
-  // InitDataHandle 成功后调用（parallel 的足球查表放在这里）。
+  // Called after InitDataHandle succeeds (parallel's ball lookup goes here).
   virtual void HandleInterfaceReady() {}
-  // 200 Hz 发布块内、IMU 发布后调用（parallel 的足球目标点发布放在这里）。
+  // Called inside the 200 Hz publish block after IMU publishing (parallel's ball target point publishing goes here).
   virtual void PublishExtra(const mjData* d) {}
 
   MjInterface mj_interface_;
   bool interface_ready_{false};
-  // 误差注入：options 来自 YAML 的 errors.*，model 在 InitInterface() 里按模型
-  // 加载结果初始化（初次加载与 GUI Reload 都会重新走一遍）。
+  // Error injection: options come from the YAML errors.*, model is initialized in InitInterface() from the model
+  // load result (runs again on both initial load and GUI Reload).
   SimErrorOptions error_options_{};
   SimErrorModel error_model_;
-  // 状态向量约定（与 robot_header 的 SystemQ/SystemDq/SystemTau 一致）：
-  // q 前 7 位为基座位姿，关节从 7 开始；dq/tau 前 6 位为基座速度/角速度。
+  // State vector convention (consistent with robot_header's SystemQ/SystemDq/SystemTau):
+  // the first 7 entries of q are the base pose, joints start at 7; the first 6 entries of dq/tau are base velocity/angular velocity.
   Eigen::VectorXd q_rel_;
   Eigen::VectorXd dq_rel_;
   Eigen::VectorXd tau_rel_;
   Eigen::Vector3d acc_ = Eigen::Vector3d::Zero();
 
-  // 发布出去的那份快照（q_rel_ 经 errors.feedback_* 的采样保持/延迟后的结果）。
-  // 必须与 q_rel_ 分开：q_rel_ 是 PD 回路的输入，原地改它会让控制环也吃到滞后。
-  // FillImu 仍用新鲜的 q_rel_/dq_rel_——真机上 IMU 与关节反馈是两路独立传感器。
+  // The published snapshot (q_rel_ after errors.feedback_* sample-and-hold/delay).
+  // Must be kept separate from q_rel_: q_rel_ is the input of the PD loop; modifying it in place would make the control loop see the lag too.
+  // FillImu still uses the fresh q_rel_/dq_rel_ -- on the real robot, IMU and joint feedback are two independent sensors.
   Eigen::VectorXd q_pub_;
   Eigen::VectorXd dq_pub_;
   Eigen::VectorXd tau_pub_;
 
-  // 物理量注入（发布动作与消息对象在 SimRosNodeBase 通信层）：
-  // FillJointStates/FillImu 把 MuJoCo 状态写入通信层消息对象，调用方随后调
-  // SimRosNodeBase 的 Publish* 发出；PrepareCameraInfo 用模型相机参数
-  // 填充通信层的 camera_info_msg_。
+  // Physical-quantity injection (publish actions and message objects are in the SimRosNodeBase communication layer):
+  // FillJointStates/FillImu write the MuJoCo state into the communication layer's message objects, then the caller calls
+  // SimRosNodeBase's Publish* to send them; PrepareCameraInfo uses the model camera parameters to
+  // fill the communication layer's camera_info_msg_.
   void FillJointStates();
   void FillImu();
   void PrepareCameraInfo();
-  // 请求深度相机渲染并按相机周期发布 RGB/深度图像。
+  // Request depth camera rendering and publish RGB/depth images at the camera period.
   void PublishDepthCamera();
 
  private:
@@ -98,10 +98,10 @@ class SimNodeBase : public MujocoSimBase, public SimRosNodeBase {
   void InitDepthCamera();
 
   SimNodeOptions opts_;
-  // 可调参数（来自各仿真包自己的 config YAML）：
-  // base_z_ — 初始基座高度；camera_distance_/azimuth_/elevation_ — 相机几何；
-  // camera_index_ — 初始窗口相机（0 自由 / 1 跟踪基座 / >=2 固定相机）；
-  // state_publish_period_us_ — JointStates/IMU 发布节拍（约 200 Hz）。
+  // Tunable parameters (from each sim package's own config YAML):
+  // base_z_ — initial base height; camera_distance_/azimuth_/elevation_ — camera geometry;
+  // camera_index_ — initial window camera (0 free / 1 track base / >=2 fixed camera);
+  // state_publish_period_us_ — JointStates/IMU publish tick (about 200 Hz).
   double base_z_{1.0};
   double camera_distance_{3.0};
   double camera_azimuth_{145.0};
@@ -110,20 +110,20 @@ class SimNodeBase : public MujocoSimBase, public SimRosNodeBase {
   std::int64_t state_publish_period_us_{5000};
 
   std::thread ros_spin_thread_;
-  // executor 线程收尾用的弱引用（见 RunRosExecutor 里的说明）。
+  // Weak reference used to wind down the executor thread (see the explanation in RunRosExecutor).
   std::weak_ptr<rclcpp::Node> weak_self_;
   std::atomic<bool> ros_spin_running_{false};
   rclcpp::executors::SingleThreadedExecutor executor_;
-  // 测试/诊断用：把仿真复位到 InitRobotState 设定的初始位姿。
+  // For tests/diagnostics: reset the simulation to the initial pose set by InitRobotState.
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reset_service_;
   std::int64_t next_pub_time_us_{0};
   std::int64_t next_cam_pub_time_us_{0};
 
-  // 深度相机使用 mj::Simulate 的槽位 API（多机器人仿真按机器人分槽位）：
-  // 单机器人仿真固定用槽位 0；缓冲由本类持有，超时时沿用上一次的帧。
+  // The depth camera uses mj::Simulate's slot API (multi-robot simulation assigns slots per robot):
+  // single-robot simulation always uses slot 0; the buffer is owned by this class and the previous frame is reused on timeout.
   int depth_camera_slot_{-1};
   unsigned int last_depth_frame_{0};
-  // 最近一帧深度图的场景快照时刻（system clock 秒）；超时复用时保持不变。
+  // Scene snapshot time of the most recent depth frame (system clock seconds); unchanged when reused on timeout.
   double last_depth_stamp_sec_{0.0};
   std::vector<unsigned char> depth_rgb_buf_;
   std::vector<float> depth_buf_;

@@ -1,15 +1,15 @@
-# 上场名单与角色（主配置）。
-# 默认 A 队 3 台（robot_01~03）；把 robot_04~06 的 enabled 改为 true 即为 6 台。
-# 队号：A=29；B 单队=30；A+B 同场时 B 自动改用 39（可在 match.mixed_b_team_id 覆盖）。
-# 运控的默认 RL 模型与 nav_mode 由 zl_robot 的 launch 决定，本文件不覆盖。
+# Match lineup and roles (main configuration).
+# Default: team A with 3 robots (robot_01~03); set enabled to true for robot_04~06 to get 6 robots.
+# Team numbers: A=29; B alone=30; when A and B share the field, B automatically uses 39 (can be overridden by match.mixed_b_team_id).
+# The motion controller's default RL model and nav_mode are decided by zl_robot's launch; this file does not override them.
 #
-# control_host / brain_host 只在分设备启动（--role control / --role brain）时生效；
-# --role all 会忽略它们，在本机启动所有选中机器人。多设备时改为 inventory.yaml 中的主机名。
+# control_host / brain_host only take effect for split-device startup (--role control / --role brain);
+# --role all ignores them and starts all selected robots on this machine. For multi-device setups, change them to host names from inventory.yaml.
 
 match:
   team_a_id: 29
   team_b_id: 30
-  # 仅用于 referee_ui 的 GC 数据/罚下槽位；上场台数由 robots[].enabled 决定。
+  # Only used for referee_ui GC data / penalty slots; the number of robots on the field is decided by robots[].enabled.
   players_per_team: 3
 
 robots:

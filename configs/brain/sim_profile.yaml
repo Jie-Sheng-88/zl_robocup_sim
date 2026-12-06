@@ -1,5 +1,5 @@
-# brain 仿真 profile（由 robocup_sim 在启动 brain 时通过 sim_profile:=<path> 注入）。
-# 实机不加载本文件；实机的 config.yaml/config_local.yaml 保持不变。
+# brain simulation profile (injected by robocup_sim via sim_profile:=<path> when starting brain).
+# Not loaded on the real robot; the real robot's config.yaml/config_local.yaml stay unchanged.
 brain_node:
   ros__parameters:
     ground_truth:
@@ -7,8 +7,8 @@ brain_node:
       enable_ball: true
       ball_timeout_sec: 1.0
     zl_io:
-      # 仿真由 robocup_sim_bridge 发布逐机 perception/target_* 与 perception/ball，
-      # 关闭 brain 内的全局话题版本，避免六机互相覆盖。
+      # In simulation, robocup_sim_bridge publishes per-robot perception/target_* and perception/ball,
+      # so the global-topic version inside brain is disabled to keep the six robots from overwriting each other.
       kick_targets_enable: false
       ball_fwd_enable: false
     comm:
@@ -19,5 +19,5 @@ brain_node:
       enableAutoVisualKick: true
       autoVisualKickEnableDistMin: 0.4
       autoVisualKickEnableDistMax: 1.0
-    # 由 CLI 在渲染时替换为 match 主机 IP；同机为 127.0.0.1。
+    # Replaced by the CLI with the match host IP at render time; 127.0.0.1 on the same machine.
     game_control_ip: "127.0.0.1"

@@ -1,46 +1,46 @@
 #!/usr/bin/env python3
-"""独立裁判机 UI：网页面板 + HL v12 UDP 发送（仅标准库，无 ROS 依赖）。
+"""Standalone referee-machine UI: web panel + HL v12 UDP sending (standard library only, no ROS dependency).
 
-协议/状态机来自同目录 referee_core.py（ctypes 复刻 HL v12，纯标准库）：
-  - 以 5 Hz 向 game_controller_node 监听的 UDP 端口发送 688 字节数据包；
-  - 本进程同时提供 HTTP 面板（web/index.html + /api/*），供 MuJoCo 仿真
-    联调时随时手动执法。sim_console 与真实 zl 栈不能在域 10 共存，本工具
-    不占任何 ROS 资源，可与完整栈并行使用。
+The protocol/state machine comes from referee_core.py in the same directory (ctypes replica of HL v12, pure standard library):
+  - sends 688-byte packets at 5 Hz to the UDP port that game_controller_node listens on;
+  - this process also serves the HTTP panel (web/index.html + /api/*), for refereeing manually at any time
+    during MuJoCo simulation integration. sim_console and the real zl stack cannot coexist in domain 10; this tool
+    uses no ROS resources and can run alongside the full stack.
 
-实机在线监视（默认开启，可 --no-robot-watch 关闭）：
-  - 内嵌 robot_watch.RobotWatch 线程监听 UDP 3939 的 brain 保活包（RGrt 8B，1 Hz）；
-  - 各实机 brain 的 game_control_ip 指向本机时，面板"机器人在线状态"卡
-    即显示每台机器人 team/player、心跳时延与累计包数（3s 无心跳判离线）；
-  - 3939 单绑定：独立运行 referee_ui/app/robot_watch.py 时须关闭本内嵌监视。
+Real-robot online monitoring (on by default, disable with --no-robot-watch):
+  - an embedded robot_watch.RobotWatch thread listens for brain keep-alive packets on UDP 3939 (RGrt 8B, 1 Hz);
+  - when each real robot's brain has game_control_ip pointing at this machine, the panel's "robot online status" card
+    shows each robot's team/player, heartbeat latency and cumulative packet count (offline after 3s without a heartbeat);
+  - 3939 can be bound only once: disable this embedded monitor when running referee_ui/app/robot_watch.py standalone.
 
-实机位置监视（默认开启，可 --no-pose-watch 关闭）：
-  - 内嵌 pose_watch.PoseWatch 线程监听 UDP 3940 的位姿包（各 NX 上
-    pose_reporter.py 上报 /soccer/robot_pose，默认 10 Hz）；
-  - 面板"场地位置"卡按接收时刻画机器人/球，区分网络断流与定位断流；
-  - 3940 单绑定：独立运行 referee_ui/app/pose_watch.py 时须关闭本内嵌监视。
+Real-robot position monitoring (on by default, disable with --no-pose-watch):
+  - an embedded pose_watch.PoseWatch thread listens for pose packets on UDP 3940 (each NX runs
+    pose_reporter.py reporting /soccer/robot_pose, 10 Hz by default);
+  - the panel's "field position" card draws robots/ball by receive time, distinguishing network dropouts from localization dropouts;
+  - 3940 can be bound only once: disable this embedded monitor when running referee_ui/app/pose_watch.py standalone.
 
-典型用法:
-    # 1) 另起 game_controller_node（域 100，与 Brain 同域）
+Typical usage:
+    # 1) start game_controller_node separately (domain 100, same domain as Brain)
     ros2 launch game_controller launch.py
-    # 2) 启动本 UI（默认 http://0.0.0.0:8090 -> UDP 127.0.0.1:3838）
+    # 2) start this UI (default http://0.0.0.0:8090 -> UDP 127.0.0.1:3838)
     referee_ui/scripts/start_referee_ui.sh
 
-HTTP 接口:
-    GET  /               面板页面
-    GET  /api/snapshot   裁判机完整状态（JSON；含 robots 实机在线表）
-    GET  /api/poses      实机位置表（JSON；PoseWatch 快照，独立高频轮询）
-    POST /api/command    控制指令（JSON）:
-        {"cmd":"patch","patch":{...}}                  透传 RefereeSim.update
-        {"cmd":"goal","side":"our"|"opp"}              进球结算（比分+交换开球权+重开仪式）
+HTTP interface:
+    GET  /               panel page
+    GET  /api/snapshot   full referee-machine state (JSON; includes the robots online table)
+    GET  /api/poses      real-robot position table (JSON; PoseWatch snapshot, polled separately at high frequency)
+    POST /api/command    control command (JSON):
+        {"cmd":"patch","patch":{...}}                  passed through to RefereeSim.update
+        {"cmd":"goal","side":"our"|"opp"}              goal scoring (score + swap kick-off + restart ceremony)
         {"cmd":"freekick","secondary":4..9,"team":"our"|"opp",
-         "wait_kicker":bool}                          出界判罚（自动子状态时序；
-            wait_kicker=true 时 GET_READY 挂起，等发球方到位信号后进 SET）
-        {"cmd":"kicker_ready"}                      发球方已就位（放行挂起的 GET_READY）
-        {"cmd":"cancel_freekick"}                     打断任意球时序
-        {"cmd":"goal_ready"}                         进球重开就位放行（结束挂起的 READY）
-        {"cmd":"goal_restart","wait_ready":bool}    手动触发重开仪式
-            （wait_ready 缺省用面板开关 wait_goal_ready）
-        {"cmd":"reset_scores"}                        比分清零
+         "wait_kicker":bool}                          out-of-bounds call (automatic sub-state timing;
+            with wait_kicker=true GET_READY waits, entering SET after the kicking side's in-position signal)
+        {"cmd":"kicker_ready"}                      kicking side in position (releases the waiting GET_READY)
+        {"cmd":"cancel_freekick"}                     interrupt the free-kick timing
+        {"cmd":"goal_ready"}                         goal-restart in-position release (ends the waiting READY)
+        {"cmd":"goal_restart","wait_ready":bool}    manually trigger the restart ceremony
+            (wait_ready defaults to the panel switch wait_goal_ready)
+        {"cmd":"reset_scores"}                        reset the score to zero
 """
 from __future__ import annotations
 
@@ -54,26 +54,26 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-# 本文件只依赖 referee_ui 目录内部：app/ 下的同目录模块 + ../web 静态页。
-# 可整目录（referee_ui/）单独拷贝/打包到任意位置运行，无需本仓库其他目录。
+# This file only depends on the inside of the referee_ui directory: same-directory modules under app/ + the ../web static page.
+# The whole directory (referee_ui/) can be copied/packaged on its own and run anywhere, without other directories of this repo.
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 UI_ROOT = os.path.dirname(APP_DIR)
 if APP_DIR not in sys.path:
-    sys.path.insert(0, APP_DIR)          # 兼容 `python3 -m` / 从别处启动脚本
+    sys.path.insert(0, APP_DIR)          # compatible with `python3 -m` / launching the script from elsewhere
 
-from referee_core import (  # noqa: E402  同目录模块：HL v12 协议 + 裁判机状态机
+from referee_core import (  # noqa: E402  same-directory module: HL v12 protocol + referee state machine
     GOAL_READY_MIN_HOLD,
     GOAL_READY_TIMEOUT,
     SECONDARY_NAMES,
     STATE2_DIRECT_FREEKICK,
     RefereeSim,
 )
-from pose_watch import PoseWatch  # noqa: E402  同目录模块：3940 位姿监听
-from robot_watch import RobotWatch  # noqa: E402  同目录模块：3939 保活监听
+from pose_watch import PoseWatch  # noqa: E402  same-directory module: 3940 pose listener
+from robot_watch import RobotWatch  # noqa: E402  same-directory module: 3939 keep-alive listener
 
 
 def apply_command(ref: RefereeSim, payload: dict) -> dict:
-    """执行面板指令并返回结果描述；非法输入抛 ValueError。"""
+    """Execute a panel command and return a result description; invalid input raises ValueError."""
     cmd = str(payload.get("cmd", ""))
 
     if cmd == "patch":
@@ -117,7 +117,7 @@ def apply_command(ref: RefereeSim, payload: dict) -> dict:
         return {"ok": True, "cmd": cmd}
 
     if cmd == "goal_ready":
-        # 进球重开 READY 的就位放行（面板按钮 / 外部判罚程序）
+        # In-position release for the goal-restart READY (panel button / external judging program)
         ref.note_goal_ready()
         return {"ok": True, "cmd": cmd}
 
@@ -138,24 +138,24 @@ def apply_command(ref: RefereeSim, payload: dict) -> dict:
 
 
 class RefereeUiHandler(BaseHTTPRequestHandler):
-    """静态页面 + /api/snapshot + /api/command；轮询请求不刷日志。"""
+    """Static page + /api/snapshot + /api/command; polling requests are not logged."""
 
     ref: RefereeSim = None
     watch: "RobotWatch | None" = None
     poses: "PoseWatch | None" = None
     web_dir: str = ""
     server_version = "referee-ui/1.0"
-    # 面板是 500ms(snapshot) + 250ms(poses) 双轮询：默认 HTTP/1.0 会让每个
-    # 轮询都重新建 TCP（WSL2 localhost 转发下每次握手都有额外开销），故用
-    # HTTP/1.1 持久连接；所有响应都已带 Content-Length，可安全复用。
+    # The panel double-polls at 500ms (snapshot) + 250ms (poses): the default HTTP/1.0 would make every
+    # poll open a new TCP connection (under WSL2 localhost forwarding each handshake has extra overhead), so use
+    # HTTP/1.1 persistent connections; every response already carries Content-Length, so reuse is safe.
     protocol_version = "HTTP/1.1"
-    timeout = 65            # 空闲连接 65s 后回收，避免长连接线程常驻
+    timeout = 65            # reclaim idle connections after 65s, so long-lived connection threads don't linger
 
     def setup(self) -> None:
-        """持久连接下必需 TCP_NODELAY。
+        """TCP_NODELAY is required with persistent connections.
 
-        send_response / send_header / write 是多次小写入，持久连接上若开
-        Nagle + 延迟 ACK，每个轮询会多出 ~40ms（实测 p50 从 5ms 挠到 44ms）。
+        send_response / send_header / write are several small writes; on a persistent connection with
+        Nagle + delayed ACK, each poll gains ~40ms (measured p50 went from 5ms up to 44ms).
         """
         super().setup()
         try:
@@ -163,7 +163,7 @@ class RefereeUiHandler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
-    # ---- 工具 -----------------------------------------------------------
+    # ---- Utilities -----------------------------------------------------------
     def _send_json(self, obj: dict, status: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -194,8 +194,8 @@ class RefereeUiHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
 
-    # ---- 请求处理 --------------------------------------------------------
-    def do_GET(self) -> None:  # noqa: N802（http.server 命名约定）
+    # ---- Request handling --------------------------------------------------------
+    def do_GET(self) -> None:  # noqa: N802 (http.server naming convention)
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
             self._send_file(os.path.join(self.web_dir, "index.html"))
@@ -204,14 +204,14 @@ class RefereeUiHandler(BaseHTTPRequestHandler):
                 snap = self.ref.snapshot()
                 snap["robots"] = self.watch.snapshot() if self.watch else None
                 self._send_json(snap)
-            except Exception as exc:  # 兜底：不让单个请求打断服务
+            except Exception as exc:  # fallback: a single request must not break the service
                 self._send_json({"ok": False, "error": f"internal: {exc}"}, 500)
         elif path == "/api/poses":
             try:
                 snap = self.poses.snapshot() if self.poses else None
                 self._send_json(snap if snap is not None
                                 else {"enabled": False, "list": []})
-            except Exception as exc:  # 兜底：不让单个请求打断服务
+            except Exception as exc:  # fallback: a single request must not break the service
                 self._send_json({"ok": False, "error": f"internal: {exc}"}, 500)
         elif path == "/favicon.ico":
             self.send_response(204)
@@ -233,14 +233,14 @@ class RefereeUiHandler(BaseHTTPRequestHandler):
         except (ValueError, TypeError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
-        except Exception as exc:  # JSON 解析失败等
+        except Exception as exc:  # JSON parse failure etc.
             self._send_json({"ok": False, "error": f"bad request: {exc}"}, 400)
             return
         print(f"[cmd] {json.dumps(payload, ensure_ascii=False)} "
               f"-> {json.dumps(result, ensure_ascii=False)}", flush=True)
         self._send_json(result)
 
-    def log_message(self, fmt: str, *args) -> None:  # 轮询/静态资源不刷屏
+    def log_message(self, fmt: str, *args) -> None:  # no log spam for polling/static resources
         msg = fmt % args
         if ("/api/snapshot" in msg or "/api/poses" in msg
                 or "GET / " in msg or "/favicon.ico" in msg):
@@ -249,11 +249,11 @@ class RefereeUiHandler(BaseHTTPRequestHandler):
 
 
 class RefereeHttpServer(ThreadingHTTPServer):
-    """面板 HTTP 服务：持久连接 + 更大的 accept 队列。
+    """Panel HTTP server: persistent connections + a larger accept queue.
 
-    ThreadingHTTPServer 默认 request_queue_size=5（accept backlog）。多标签页或
-    浏览器一条 origin 的 6 条并发连接叠起来就会溢出，表现为 SYN 重传导致的
-    秒级卡顿（压测中曾复现 1.0s 长尾），这里放宽到 128。
+    ThreadingHTTPServer defaults to request_queue_size=5 (accept backlog). Multiple tabs, or
+    a browser's 6 concurrent connections per origin, overflow it, showing up as second-long stalls caused by
+    SYN retransmission (a 1.0s long tail was reproduced under load testing); it is raised to 128 here.
     """
 
     daemon_threads = True
@@ -306,7 +306,7 @@ def main(argv=None) -> int:
     ref = RefereeSim(target=args.target, port=args.port, team_id=args.team_id,
                      opponent_team_id=args.opponent_team_id, player_id=args.player_id,
                      players_per_team=args.players_per_team)
-    # 就位闸门：面板默认开（进球后 READY 挂起等操作员放行）
+    # In-position gate: on by default for the panel (after a goal, READY waits for the operator to release)
     ref.update({"wait_goal_ready": not args.no_goal_ready_wait,
                 "goal_ready_min_hold": args.goal_ready_min_hold,
                 "goal_ready_timeout": (args.goal_ready_timeout

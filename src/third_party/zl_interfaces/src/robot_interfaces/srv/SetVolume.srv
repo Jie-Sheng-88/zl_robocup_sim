@@ -1,11 +1,11 @@
-# 目标系统输出音量百分比，范围 0.0 ~ 100.0。
+# Target system output volume percentage, range 0.0 ~ 100.0.
 float32 volume_percent
 ---
-# 是否设置成功。
+# Whether the setting succeeded.
 bool success
-# 成功或失败说明。
+# Description of success or failure.
 string message
-# 设置后读取到的当前音量百分比，无法读取时为 -1。
+# Current volume percentage read back after setting; -1 when it cannot be read.
 float32 current_volume_percent
-# 设置后读取到的当前静音状态。
+# Current mute state read back after setting.
 bool muted

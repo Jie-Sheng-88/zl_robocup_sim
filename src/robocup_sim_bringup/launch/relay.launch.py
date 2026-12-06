@@ -1,9 +1,9 @@
-# GT + 踢球感知中继（域 10）。
+# GT + kicking perception relay (domain 10).
 #
 #   ros2 launch robocup_sim_bringup relay.launch.py robots:="robot_01 robot_02 robot_03"
 #
-# 订阅 /<robot>/imu/nav_all、/sim/ball_pose、/sim/goal_team_a|b，
-# 发布逐机 GT 与 perception/target_*。
+# Subscribes to /<robot>/imu/nav_all, /sim/ball_pose, /sim/goal_team_a|b,
+# publishes per-robot GT and perception/target_*.
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration

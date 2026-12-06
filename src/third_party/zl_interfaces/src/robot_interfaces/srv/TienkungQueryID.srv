@@ -1,8 +1,8 @@
-# Tienkung 广播指令：查询所有电机 ID。
-# timeout_sec <= 0 时由 robot_driver 使用默认超时时间。
+# Tienkung broadcast command: query all motor IDs.
+# When timeout_sec <= 0, robot_driver uses the default timeout.
 float32 timeout_sec
 ---
-# success=false 可能表示超时、backend 不支持、EtherCAT 故障或厂家反馈失败。
+# success=false may mean timeout, backend not supported, EtherCAT fault or a vendor feedback failure.
 bool success
 string message
 uint16 motor_id

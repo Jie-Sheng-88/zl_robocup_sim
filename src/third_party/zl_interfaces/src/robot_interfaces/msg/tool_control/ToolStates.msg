@@ -1,8 +1,8 @@
-# 灵巧手状态帧。
+# Dexterous hand state frame.
 
-# 标准消息头；stamp 为状态采集时间。
+# Standard header; stamp is the state collection time.
 std_msgs/Header header
-# 对应控制命令的全链路关联 ID。
+# End-to-end trace ID of the corresponding control command.
 uint64 trace_id
-# 左右灵巧手状态。
+# States of the left and right dexterous hands.
 ToolState[] states

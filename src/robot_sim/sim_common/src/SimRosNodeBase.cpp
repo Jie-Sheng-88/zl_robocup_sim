@@ -14,7 +14,7 @@ namespace sim_common {
 JointStatesLayout BuildJointStatesLayout(
     const std::vector<std::string>& simulated_joint_names,
     const std::vector<PlaceholderGroup>& placeholder_groups) {
-  // 锚点必须是仿真关节之一（空锚点表示"插在最前"）。
+  // The anchor must be one of the sim joints (an empty anchor means "insert at the very front").
   for (const auto& group : placeholder_groups) {
     if (group.before.empty()) {
       continue;
@@ -36,13 +36,13 @@ JointStatesLayout BuildJointStatesLayout(
     }
   };
 
-  // 1) 前置占位组（真机以头部关节开头时使用）
+  // 1) Leading placeholder group (used when the real robot starts with the head joints)
   for (const auto& group : placeholder_groups) {
     if (group.before.empty()) {
       emit_group(group);
     }
   }
-  // 2) 仿真关节，并在锚点前插入其占位组
+  // 2) Sim joints, with their placeholder groups inserted before each anchor
   for (std::size_t i = 0; i < simulated_joint_names.size(); ++i) {
     for (const auto& group : placeholder_groups) {
       if (group.before == simulated_joint_names[i]) {
@@ -66,8 +66,8 @@ SimRosNodeBase::SimRosNodeBase(const SimRosNodeOptions& opts,
       camera_frame_id_(opts.camera_frame_id),
       sim_joint_names_(opts.control_joint_names),
       driver_status_message_(opts.driver_status_message) {
-  // 话题前缀必须形如 "/robot"：带前导 '/' 且不带尾随 '/'，否则拼出来的话题名
-  // 会出现双斜杠或相对名，节点起得来但话题树会静默错位。
+  // The topic prefix must look like "/robot": with a leading '/' and no trailing '/', otherwise the assembled topic names
+  // would contain double slashes or be relative names; the node would start but the topic tree would be silently misplaced.
   if (topic_prefix_.empty() || topic_prefix_.front() != '/' || topic_prefix_.back() == '/') {
     throw std::invalid_argument("SimRosNodeOptions::topic_prefix 非法: " + topic_prefix_);
   }
@@ -77,12 +77,12 @@ SimRosNodeBase::SimRosNodeBase(const SimRosNodeOptions& opts,
 }
 
 void SimRosNodeBase::LoadParam() {
-  // enable_control 只控制是否把命令写入 MuJoCo d->ctrl。
-  // 它不是硬件使能开关，不会访问 EtherCAT/CAN/串口等真实硬件。
-  // 仿真环境默认允许控制输入；如需只观察模型，可在 launch/CLI 中覆盖为 false。
+  // enable_control only controls whether commands are written into MuJoCo's d->ctrl.
+  // It is not a hardware enable switch and never accesses real hardware such as EtherCAT/CAN/serial.
+  // The sim environment allows control input by default; to only observe the model, override it to false in launch/CLI.
   this->declare_parameter<bool>("enable_control", true);
   enable_control_ = this->get_parameter("enable_control").as_bool();
-  // 发布频率等可调常量：默认值仅作兜底，实际值由各仿真包的 config YAML 传入。
+  // Tunable constants such as publish rates: defaults are only a fallback; actual values come from each sim package's config YAML.
   this->declare_parameter<int64_t>("driver_status_period_ms", 200);
   driver_status_period_ms_ = this->get_parameter("driver_status_period_ms").as_int();
   this->declare_parameter<int64_t>("camera_period_us", 0);
@@ -93,7 +93,7 @@ void SimRosNodeBase::LoadParam() {
 }
 
 void SimRosNodeBase::InitCommandCache() {
-  // 启动时所有仿真关节默认不使能，避免节点刚启动就向 MuJoCo 执行器写入非零目标。
+  // At startup all sim joints are disabled by default, to avoid writing non-zero targets to MuJoCo actuators right after the node starts.
   for (auto& command : sim_joint_commands_fresh_) {
     command = SimJointCommand{};
   }
@@ -107,8 +107,8 @@ void SimRosNodeBase::InitCommandCache() {
     command.enable = false;
   }
 
-  // 对外发布的 JointStates 消息大小由布局决定：
-  // 人形包为 31（29 仿真关节 + 2 占位），狗形包为 12。
+  // The size of the published JointStates message is determined by the layout:
+  // 31 for the humanoid package (29 sim joints + 2 placeholders), 12 for the quadruped package.
   std::size_t total_states = 0;
   for (const int msg_index : joint_states_layout_.sim_to_msg_index) {
     if (msg_index >= 0) {
@@ -132,7 +132,7 @@ void SimRosNodeBase::InitCommandCache() {
     joint_states_msg_.states[placeholder.msg_index].joint_name = placeholder.joint_name;
   }
 
-  // 仿真驱动默认在线且无故障。state_manager 依赖 DriverStatus 判断系统是否可进入 READY。
+  // The sim driver is online with no fault by default. state_manager relies on DriverStatus to decide whether the system can enter READY.
   driver_status_msg_.status = robot_interfaces::msg::DriverStatus::STATUS_ONLINE;
   driver_status_msg_.status_message = driver_status_message_;
   driver_status_msg_.fault_active = false;
@@ -150,23 +150,23 @@ void SimRosNodeBase::InitRosInterfaces() {
       topic_prefix_ + "/driver/joint_states", qos);
   pub_driver_status_ = this->create_publisher<robot_interfaces::msg::DriverStatus>(
       topic_prefix_ + "/driver/status", 10);
-  // robocup_sim 多机补丁：未上场机器人不建定时器，避免每 5 Hz 发布无意义状态。
+  // robocup_sim multi-robot patch: robots not on the field get no timer, avoiding meaningless status published at 5 Hz.
   if (active_) {
     driver_status_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(driver_status_period_ms_),
         std::bind(&SimRosNodeBase::PublishDriverStatus, this));
   }
 
-  // 发布和真实 yesense 驱动兼容的 NavAll，使 robot_rl_manager 在仿真和实机
-  // 两种路径下可以复用同一套 IMU 输入处理逻辑。
+  // Publish a NavAll compatible with the real yesense driver, so robot_rl_manager can reuse the same IMU input handling
+  // logic on both the sim and real-robot paths.
   imu_pub_ = this->create_publisher<yesense_interface::msg::NavAll>(
       topic_prefix_ + "/imu/nav_all", 10);
-  // 伴生话题：NavAll 本体不加 header，时间戳由带 Header 的话题提供。
+  // Companion topic: NavAll itself has no header; the timestamp is provided by the topic with a Header.
   imu_stamped_pub_ = this->create_publisher<yesense_interface::msg::NavAllStamped>(
       topic_prefix_ + "/imu/nav_all_stamped", 10);
 
   if (camera_period_us_ > 0) {
-    // 创建 RealSense 风格的话题发布器
+    // Create RealSense-style topic publishers
     color_image_pub_ = this->create_publisher<sensor_msgs::msg::Image>(
         topic_prefix_ + "/camera/color/image_raw", 10);
     depth_image_pub_ = this->create_publisher<sensor_msgs::msg::Image>(
@@ -179,7 +179,7 @@ void SimRosNodeBase::InitRosInterfaces() {
 }
 
 void SimRosNodeBase::HandleHardwareCommands(const robot_interfaces::msg::JointCommands& msg) {
-  // subscription callback 只入队，不做复杂计算，尽量减少 ROS executor 中的阻塞时间。
+  // The subscription callback only enqueues, without heavy computation, to minimize blocking time in the ROS executor.
   if (cmd_queue_.write_available()) {
     cmd_queue_.push(msg);
   } else {
@@ -189,8 +189,8 @@ void SimRosNodeBase::HandleHardwareCommands(const robot_interfaces::msg::JointCo
 }
 
 bool SimRosNodeBase::TryTakeLatestCommand(robot_interfaces::msg::JointCommands& out) {
-  // 排空队列并保留最后入队的一帧。即使 push 侧偶发丢帧，消费侧也始终
-  // 拿到最新命令，不会执行比最新意图更旧的缓存目标。
+  // Drain the queue and keep the last frame enqueued. Even if the push side occasionally drops frames, the consumer side always
+  // gets the latest command and never executes cached targets older than the latest intent.
   bool took_any = false;
   robot_interfaces::msg::JointCommands tmp;
   while (cmd_queue_.pop(tmp)) {
@@ -201,7 +201,7 @@ bool SimRosNodeBase::TryTakeLatestCommand(robot_interfaces::msg::JointCommands& 
 }
 
 bool SimRosNodeBase::PopCommand(robot_interfaces::msg::JointCommands& out) {
-  // 单帧 FIFO 出队。狗形仿真控制器逐帧消费全部命令，保持与原有行为一致。
+  // Single-frame FIFO dequeue. The quadruped sim controller consumes every command frame by frame, keeping the original behavior.
   return cmd_queue_.pop(out);
 }
 
@@ -210,13 +210,13 @@ void SimRosNodeBase::UpdateCommandCache(const robot_interfaces::msg::JointComman
   last_command_trace_id_ = msg.trace_id;
   last_command_sequence_ = msg.sequence;
 
-  // 一帧命令可能不是全身关节，也可能包含当前 MuJoCo 模型没有的关节。
-  // 这里按 joint_name 更新"最新参考"缓存，未出现的关节保持上一次缓存值。
+  // A command frame may not cover the whole body, and may contain joints the current MuJoCo model doesn't have.
+  // Here the "latest reference" cache is updated by joint_name; joints not present keep their previous cached value.
   for (const auto& command_msg : msg.commands) {
     const int sim_index = GetSimJointIndex(command_msg.joint_name);
     if (sim_index < 0) {
-      // 未知/未建模关节在仿真驱动侧忽略。关节白名单和拒绝逻辑由
-      // robot_router/robot_control 负责，不在仿真侧重复仲裁。
+      // Unknown/unmodeled joints are ignored on the sim driver side. The joint whitelist and rejection logic belong to
+      // robot_router/robot_control; no duplicate arbitration on the sim side.
       continue;
     }
     auto& command = sim_joint_commands_fresh_[static_cast<size_t>(sim_index)];
@@ -228,10 +228,10 @@ void SimRosNodeBase::UpdateCommandCache(const robot_interfaces::msg::JointComman
     command.enable = command_msg.enable;
   }
 
-  // errors.command_delay_ms：把整份"最新参考"按仿真时间延后 Δ，再交给 ComputeControl。
-  // 真机上驱动器收到的是 Δ 之前的目标位置/速度/前馈与增益，但它用**自己的编码器**闭合
-  // PD——所以这条延迟在参考路径上（回路外），只让跟踪滞后，不像 torque_delay_ms 那样
-  // 直接消耗相位裕度。这也是实测"发布指令 → 力矩体现"那 25~40 ms 的正确落点。
+  // errors.command_delay_ms: delay the whole "latest reference" by Δ in sim time before handing it to ComputeControl.
+  // On the real robot the driver receives the target position/velocity/feedforward and gains from Δ ago, but closes PD with **its own encoder**
+  // -- so this delay is on the reference path (outside the loop); it only makes tracking lag, unlike torque_delay_ms which
+  // directly eats phase margin. This is also the right place for the measured 25~40 ms of "command published -> torque applied".
   if (error_model_ != nullptr) {
     error_model_->ApplyCommandDelay(time, sim_joint_commands_fresh_, sim_joint_commands_);
   } else {
@@ -240,7 +240,7 @@ void SimRosNodeBase::UpdateCommandCache(const robot_interfaces::msg::JointComman
 }
 
 int SimRosNodeBase::GetSimJointIndex(const std::string& joint_name) const {
-  // 关节数量较小，线性查找足够简单可靠；后续如增加更多模型可改为 unordered_map。
+  // The joint count is small, so a linear search is simple and reliable enough; could switch to unordered_map if more models are added later.
   const auto it = std::find(sim_joint_names_.begin(), sim_joint_names_.end(), joint_name);
   if (it == sim_joint_names_.end()) {
     return -1;
@@ -251,7 +251,7 @@ int SimRosNodeBase::GetSimJointIndex(const std::string& joint_name) const {
 void SimRosNodeBase::PublishJointStates() {
   const auto now = this->get_clock()->now();
   joint_states_msg_.header.stamp = now;
-  // sequence 由仿真驱动维护，方便 command_router/state_manager 检查状态流是否持续更新。
+  // sequence is maintained by the sim driver, so command_router/state_manager can check whether the state stream keeps updating.
   joint_states_msg_.sequence = ++joint_state_sequence_;
   joint_states_msg_.last_command_trace_id = last_command_trace_id_;
   joint_states_msg_.last_command_sequence = last_command_sequence_;
@@ -259,8 +259,8 @@ void SimRosNodeBase::PublishJointStates() {
 }
 
 void SimRosNodeBase::PublishDriverStatus() {
-  // active_joints 统计当前命令缓存中 enable=true 的仿真关节数量。
-  // 这不是硬件在线数量，只用于仿真诊断和状态观察。
+  // active_joints counts the sim joints with enable=true in the current command cache.
+  // This is not the number of online hardware joints; it is only for sim diagnostics and state observation.
   uint32_t active_joints = 0;
   for (const auto& command : sim_joint_commands_) {
     if (command.enable) {
@@ -279,10 +279,10 @@ void SimRosNodeBase::PublishDriverStatus() {
 }
 
 void SimRosNodeBase::PublishImu() {
-  // 纯发布动作：imu_data_ 的物理量字段由 SimNodeBase 在发布前注入。
+  // Pure publish action: the physical-quantity fields of imu_data_ are injected by SimNodeBase before publishing.
   imu_pub_->publish(imu_data_);
 
-  // 伴生话题与 NavAll 同帧发布，stamp 取发布时刻；frame_id 按约定留空。
+  // The companion topic is published in the same frame as NavAll; stamp is the publish time; frame_id is left empty by convention.
   imu_stamped_data_.header.stamp = this->get_clock()->now();
   imu_stamped_data_.data = imu_data_;
   imu_stamped_pub_->publish(imu_stamped_data_);
@@ -291,7 +291,7 @@ void SimRosNodeBase::PublishImu() {
 namespace
 {
 
-// 垂直翻转图像行，把 MuJoCo 自底向上的渲染输出转为 ROS 图像自顶向下的行序。
+// Flip image rows vertically, converting MuJoCo's bottom-up render output to ROS images' top-down row order.
 template <typename T>
 std::vector<T> FlipVertically(const std::vector<T>& src, int width, int height, int channels) {
   std::vector<T> flipped(src.size());
@@ -309,9 +309,9 @@ std::vector<T> FlipVertically(const std::vector<T>& src, int width, int height, 
 void SimRosNodeBase::PublishImages(const std::vector<unsigned char>& rgb,
                                    const std::vector<float>& depth, int width, int height,
                                    double stamp_sec) {
-  // 把渲染层输出的原始像素数据序列化成 RealSense 风格的话题消息并发布。
-  // stamp_sec > 0 时用帧内容（场景快照）时刻打戳：图像与头姿态等物理量按时间戳
-  // 对齐（发布时刻晚于渲染快照，扫头时会引入数度级姿态配对误差）；<=0 退回发布时刻。
+  // Serialize the raw pixel data output by the render layer into RealSense-style topic messages and publish them.
+  // When stamp_sec > 0, stamp with the frame content (scene snapshot) time: images and physical quantities such as head pose are aligned by timestamp
+  // (the publish time is later than the render snapshot, which would introduce attitude pairing errors of several degrees while panning the head); <=0 falls back to the publish time.
   rclcpp::Time now =
       stamp_sec > 0.0
           ? rclcpp::Time(static_cast<int64_t>(stamp_sec * 1e9), this->get_clock()->get_clock_type())
@@ -320,31 +320,31 @@ void SimRosNodeBase::PublishImages(const std::vector<unsigned char>& rgb,
   const auto rgb_flipped = FlipVertically(rgb, width, height, 3);
   const auto depth_flipped = FlipVertically(depth, width, height, 1);
 
-  // ---- 发布 RGB 图像 ----
+  // ---- Publish the RGB image ----
   auto rgb_msg = std::make_unique<sensor_msgs::msg::Image>();
   rgb_msg->header.stamp = now;
   rgb_msg->header.frame_id = camera_frame_id_;
   rgb_msg->width = width;
   rgb_msg->height = height;
-  rgb_msg->encoding = sensor_msgs::image_encodings::RGB8;  // RealSense 默认 RGB8
+  rgb_msg->encoding = sensor_msgs::image_encodings::RGB8;  // RealSense default RGB8
   rgb_msg->step = width * 3;
-  rgb_msg->data = rgb_flipped;  // 直接复制数据
+  rgb_msg->data = rgb_flipped;  // copy the data directly
   color_image_pub_->publish(std::move(rgb_msg));
 
-  // ---- 发布深度图像 ----
+  // ---- Publish the depth image ----
   auto depth_msg = std::make_unique<sensor_msgs::msg::Image>();
   depth_msg->header.stamp = now;
   depth_msg->header.frame_id = camera_frame_id_;
   depth_msg->width = width;
   depth_msg->height = height;
-  depth_msg->encoding = sensor_msgs::image_encodings::TYPE_32FC1;  // 32位浮点数，单位米
+  depth_msg->encoding = sensor_msgs::image_encodings::TYPE_32FC1;  // 32-bit float, in meters
   depth_msg->step = width * sizeof(float);
-  // 将 float 数组转换为字节流
+  // Convert the float array to a byte stream
   depth_msg->data.resize(depth_flipped.size() * sizeof(float));
   std::memcpy(depth_msg->data.data(), depth_flipped.data(), depth_msg->data.size());
   depth_image_pub_->publish(std::move(depth_msg));
 
-  // ---- 发布对应的 camera_info ----
+  // ---- Publish the corresponding camera_info ----
   if (camera_info_ready_) {
     camera_info_msg_.header.stamp = now;
     color_info_pub_->publish(camera_info_msg_);

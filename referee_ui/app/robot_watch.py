@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
-"""实机在线监视：UDP 3939 保活心跳监听（brain → 裁判机，1 Hz）。
+"""Real-robot online monitor: listens for UDP 3939 keep-alive heartbeats (brain -> referee machine, 1 Hz).
 
-协议（robocup_demo/src/brain/include/RoboCupGameControlData.h
-     + brain 侧 unicastToGameController()）：
+Protocol (robocup_demo/src/brain/include/RoboCupGameControlData.h
+     + brain-side unicastToGameController()):
 
-    struct HlRoboCupGameControlReturnData {   // 固定 8 字节
+    struct HlRoboCupGameControlReturnData {   // fixed 8 bytes
         char    header[4];    // "RGrt"
         uint8_t version;      // 2
-        uint8_t team;         // 队号（29=A / 30=B）
-        uint8_t player;       // 号码，从 1 开始
+        uint8_t team;         // team number (29=A / 30=B)
+        uint8_t player;       // player number, starting at 1
         uint8_t message;      // 0=MAN_PENALISE 1=MAN_UNPENALISE 2=ALIVE
     };
 
-每台 brain 每秒向 `game_control_ip:3939` 发送一次；把各机器人的
-`game_control_ip` 指向裁判机本机 IP，裁判机即可凭此表判断每台实机
-"在线 / 离线"（离线判定阈值默认 3 s ≈ 3 个心跳周期）。
+Each brain sends one per second to `game_control_ip:3939`; point each robot's
+`game_control_ip` at the referee machine's own IP, and the referee machine can use this table to tell whether each real robot is
+"online / offline" (offline threshold defaults to 3 s ≈ 3 heartbeat periods).
 
-两种用法:
-  1) 独立终端工具（本文件 __main__）:
+Two ways to use it:
+  1) Standalone terminal tool (this file's __main__):
        python3 robot_watch.py [--bind 0.0.0.0] [--port 3939] [--timeout 3]
-     周期打印在线表；脚本化检查用 --wait 2（等首个心跳，0=成功 / 1=超时）。
-     启停封装: referee_ui/scripts/start_robot_watch.sh run|fg|stop|status
-  2) 被 gc_ui.py 复用（同目录 import）: RobotWatch 线程 + snapshot()，
-     在线表经 /api/snapshot 的 robots 字段下发到网页面板。
+     prints the online table periodically; for scripted checks use --wait 2 (wait for the first heartbeat, 0 = success / 1 = timeout).
+     Start/stop wrapper: referee_ui/scripts/start_robot_watch.sh run|fg|stop|status
+  2) Reused by gc_ui.py (same-directory import): RobotWatch thread + snapshot(),
+     the online table is delivered to the web panel via the robots field of /api/snapshot.
 
-互斥提醒: UDP 3939 单绑定——gc_ui.py 内嵌监视（默认开启）与
-独立监视进程二者只能存活一个；面板场景用内嵌，无面板场景用本工具。
+Mutual exclusion note: UDP 3939 can be bound only once -- only one of gc_ui.py's embedded monitor (on by default) and
+a standalone monitor process can be alive; use the embedded one with the panel, and this tool without the panel.
 """
 from __future__ import annotations
 
@@ -36,17 +36,17 @@ import threading
 import time
 
 HEADER = b"RGrt"
-STRUCT_SIZE = 8                      # char[4] + 4 × uint8，无对齐填充
+STRUCT_SIZE = 8                      # char[4] + 4 × uint8, no alignment padding
 MSG_NAMES = {0: "MAN_PENALISE", 1: "MAN_UNPENALISE", 2: "ALIVE"}
 DEFAULT_PORT = 3939
-DEFAULT_TIMEOUT = 3.0                # 秒；> 3 个心跳周期判离线
+DEFAULT_TIMEOUT = 3.0                # seconds; > 3 heartbeat periods means offline
 
 
 class RobotWatch(threading.Thread):
-    """UDP 3939 保活包监听线程；按 (team, player) 维护在线表。
+    """UDP 3939 keep-alive listener thread; maintains the online table per (team, player).
 
-    线程自身不打印任何内容（供 gc_ui.py 静默复用）；
-    终端展示由 __main__ 的 CLI 包装层负责。
+    The thread itself prints nothing (so gc_ui.py can reuse it silently);
+    terminal display is handled by the CLI wrapper in __main__.
     """
 
     def __init__(self, bind: str = "0.0.0.0", port: int = DEFAULT_PORT,
@@ -61,12 +61,12 @@ class RobotWatch(threading.Thread):
         self._bad_total = 0
         self._stop_flag = threading.Event()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        # 不设 SO_REUSEADDR：端口被占（如另一监视实例）时立即报 EADDRINUSE，
-        # 让"双实例同时监听"这类配置错误显式暴露。
+        # No SO_REUSEADDR: when the port is taken (e.g. another monitor instance) EADDRINUSE is reported immediately,
+        # so configuration errors like "two instances listening at once" are exposed explicitly.
 
-    # ---- 生命周期 --------------------------------------------------------
-    def start(self) -> None:  # noqa: A003（沿用 threading.Thread 接口）
-        """绑定端口并启动线程；端口被占用时抛 OSError（未启动线程）。"""
+    # ---- Lifecycle --------------------------------------------------------
+    def start(self) -> None:  # noqa: A003 (keeps the threading.Thread interface)
+        """Bind the port and start the thread; raises OSError if the port is in use (thread not started)."""
         self._sock.bind((self.bind, self.port))
         self._sock.settimeout(0.5)
         super().start()
@@ -80,7 +80,7 @@ class RobotWatch(threading.Thread):
         if self.is_alive():
             self.join(timeout=2.0)
 
-    # ---- 线程主体 --------------------------------------------------------
+    # ---- Thread body --------------------------------------------------------
     def run(self) -> None:
         while not self._stop_flag.is_set():
             try:
@@ -88,7 +88,7 @@ class RobotWatch(threading.Thread):
             except socket.timeout:
                 continue
             except OSError:
-                break                # stop() 关闭套接字
+                break                # stop() closed the socket
             if len(data) < STRUCT_SIZE or data[:4] != HEADER:
                 with self._lock:
                     self._bad_total += 1
@@ -107,9 +107,9 @@ class RobotWatch(threading.Thread):
                 entry["version"] = version
                 entry["addr"] = addr[0]
 
-    # ---- 快照 ------------------------------------------------------------
+    # ---- Snapshot ------------------------------------------------------------
     def snapshot(self, now: float | None = None) -> dict:
-        """返回在线表（JSON 可序列化）；online = 距最后心跳 ≤ timeout。"""
+        """Return the online table (JSON serializable); online = time since the last heartbeat ≤ timeout."""
         now = time.time() if now is None else now
         with self._lock:
             bad = self._bad_total
@@ -141,7 +141,7 @@ class RobotWatch(threading.Thread):
         }
 
 
-# ---- 终端展示 ------------------------------------------------------------
+# ---- Terminal display ------------------------------------------------------------
 def _print_table(snap: dict) -> None:
     stamp = time.strftime("%H:%M:%S")
     head = (f"[{stamp}] 在线 {snap['online']}/{snap['total']} "
@@ -186,7 +186,7 @@ def main(argv=None) -> int:
     print("  互斥:     gc_ui.py 默认内嵌同一监听；两者只可运行一个", flush=True)
     print("=" * 64, flush=True)
 
-    # --wait：脚本化检查模式（不进入周期刷新）。
+    # --wait: scripted check mode (does not enter periodic refresh).
     if args.wait > 0:
         deadline = time.time() + args.wait
         seen = False
@@ -202,7 +202,7 @@ def main(argv=None) -> int:
         watch.stop()
         return 0 if seen else 1
 
-    # 周期刷新模式：始终打印上下线事件；--quiet 时跳过整表打印。
+    # Periodic refresh mode: always print online/offline events; with --quiet skip printing the full table.
     prev_online: set = set()
     try:
         while True:

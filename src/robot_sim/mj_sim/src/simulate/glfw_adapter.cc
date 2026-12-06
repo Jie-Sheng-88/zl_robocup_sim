@@ -51,7 +51,7 @@ GlfwAdapter::GlfwAdapter() {
     mju_error("could not initialize GLFW");
   }
 
-  // multisampling（ZL_ROBOT_UI_MSAA：缺省 4；置 1 关闭 4xMSAA，软渲染降载）
+  // multisampling (ZL_ROBOT_UI_MSAA: default 4; set to 1 to disable 4xMSAA and reduce software rendering load)
   int msaa = 4;
   const char* env_msaa = std::getenv("ZL_ROBOT_UI_MSAA");
   if (env_msaa != nullptr) {
@@ -66,9 +66,9 @@ GlfwAdapter::GlfwAdapter() {
   // get video mode and save
   vidmode_ = *Glfw().glfwGetVideoMode(Glfw().glfwGetPrimaryMonitor());
 
-  // create window（ZL_ROBOT_UI_WINDOW=WxH 显式指定尺寸；缺省 = 2/3 视频模式并等比
-  // clamp 上限 1280x720——WSLg 视频模式报 3840x2160，纯 2/3 会得到 2560x1440=整块
-  // 物理屏。显式尺寸或非法值时分别使用给定值和缺省值。）
+  // create window (ZL_ROBOT_UI_WINDOW=WxH sets the size explicitly; default = 2/3 of the video mode, proportionally
+  // clamped to at most 1280x720 -- WSLg reports a 3840x2160 video mode, and a plain 2/3 would give 2560x1440 = the whole
+  // physical screen. With an explicit size or an invalid value, the given value or the default is used respectively.)
   int win_w = (2 * vidmode_.width) / 3;
   int win_h = (2 * vidmode_.height) / 3;
   const char* env_window = std::getenv("ZL_ROBOT_UI_WINDOW");

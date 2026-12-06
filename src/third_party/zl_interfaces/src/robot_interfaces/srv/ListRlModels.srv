@@ -1,13 +1,13 @@
 ---
-# 查询是否成功。
+# Whether the query succeeded.
 bool success
-# 成功或失败的说明。
+# Description of success or failure.
 string message
-# 当前节点实际用于 artifact 选择的系统架构，例如 x86_64、aarch64。
+# System architecture the node actually uses for artifact selection, e.g. x86_64, aarch64.
 string runtime_platform
-# 启动时要求加载的默认模型名称。
+# Default model name requested to be loaded at startup.
 string default_model_name
-# 当前 active 模型名称。
+# Name of the current active model.
 string active_model_name
-# 当前平台实际注册成功的模型列表。
+# Models actually registered successfully on the current platform.
 RlModelInfo[] models

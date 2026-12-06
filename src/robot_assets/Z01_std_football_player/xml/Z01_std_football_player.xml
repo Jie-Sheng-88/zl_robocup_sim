@@ -288,7 +288,7 @@
     <light directional="true" diffuse=".4 .4 .4" specular="0.1 0.1 0.1" pos="0 0 5.0" dir="0 0 -1" castshadow="false"/>
     <light directional="true" diffuse=".6 .6 .6" specular="0.2 0.2 0.2" pos="0 0 4" dir="0 0 -1" castshadow="false"/>
     <geom name="ground" type="plane" pos="0 0 0" size="0 0 1" material="matplane" condim="1"/>
-    <include file="scene/soccer_field.xml"/>  <!-- 场景置于机器人之后：保证机器人基座 freejoint 占据 qpos[0:7] -->
+    <include file="scene/soccer_field.xml"/>  <!-- Scene placed after the robot: ensures the robot base freejoint occupies qpos[0:7] -->
   </worldbody>
   <actuator>
     <motor name="head_yaw_motor" joint="head_yaw" ctrlrange="-12.0 12.0" ctrllimited="true"/>

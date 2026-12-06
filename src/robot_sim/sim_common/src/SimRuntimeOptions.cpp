@@ -3,7 +3,7 @@
 namespace sim_common {
 
 SimViewerOptions DeclareViewerOptions(rclcpp::Node* node) {
-  // 用结构体自身的默认值作为 declare 的默认值：不配置时行为与改造前一致。
+  // Use the struct's own defaults as the declare defaults: without configuration, behavior is the same as before the change.
   SimViewerOptions o;
   o.ui0_enable = node->declare_parameter<bool>("viewer.ui0_enable", o.ui0_enable);
   o.ui1_enable = node->declare_parameter<bool>("viewer.ui1_enable", o.ui1_enable);
@@ -16,8 +16,8 @@ SimViewerOptions DeclareViewerOptions(rclcpp::Node* node) {
   o.sensor = node->declare_parameter<bool>("viewer.sensor", o.sensor);
   o.vsync = node->declare_parameter<bool>("viewer.vsync", o.vsync);
   o.pause_update = node->declare_parameter<bool>("viewer.pause_update", o.pause_update);
-  // 0 = 禁用，1 = auto，2 = 强制启用。必须在创建 GLFW/GLX 之前应用，
-  // 由各仿真节点在构造阶段调用 ApplyGpuOffloadEnvironment()。
+  // 0 = disabled, 1 = auto, 2 = force enabled. Must be applied before GLFW/GLX is created;
+  // each sim node calls ApplyGpuOffloadEnvironment() during construction.
   o.gpu_offload = node->declare_parameter<int>("viewer.gpu_offload", o.gpu_offload);
   return o;
 }

@@ -1024,19 +1024,19 @@ void MakeUiSections(mj::Simulate* sim, const mjModel* m, const mjData* d) {
   MakeRenderingSection(sim, m, oldstate0[SECT_RENDERING]);
   MakeVisualizationSection(sim, m, oldstate0[SECT_VISUALIZATION]);
   MakeGroupSection(sim, oldstate0[SECT_GROUP]);
-  // 关节 / 执行器面板：模型过大时整体不构建。
+  // Joint / actuator panels: not built at all when the model is too large.
   //
-  // 这两个面板每个关节/执行器一个滑块，面板高度 ≈ 滑块数 × 单项高度，而
-  // mjui 会把整块面板渲染到一张 offscreen aux 缓冲里，高度受 OpenGL 上限
-  // (16384) 约束。6 台机器人（205 关节 + 174 执行器，每个面板各上百个滑块）
-  // 实测高度 17286 > 16384：
+  // These two panels have one slider per joint/actuator, so panel height ≈ slider count × item height, and
+  // mjui renders the whole panel into one offscreen aux buffer whose height is limited by the OpenGL maximum
+  // (16384). With 6 robots (205 joints + 174 actuators, each panel with hundreds of sliders)
+  // the measured height was 17286 > 16384:
   //   ERROR: Auxiliary buffer height exceeds maximum allowed by OpenGL implementation
-  // 之后渲染线程会卡死在 UiModify(ui1) → 物理线程停在 Simulate::Load() →
-  // 表现为"窗口打开但没有任何话题发布"（错误只写在 MUJOCO_LOG.TXT 里）。
-  // 单项高度还随 UI 字体缩放变化，无法精确按滑块数设阈值，因此这里用
-  // "关节数与执行器数都 ≤100 才构建"的保守判据：单机模型（34 关节/29 执行器）
-  // 不受影响、行为与原来完全一致；多机模型不建面板（本来也无法在窗口里操作
-  // 几百个滑块，控制一律走 ROS 话题）。
+  // after which the render thread hangs in UiModify(ui1) -> the physics thread stops in Simulate::Load() ->
+  // showing up as "the window opens but no topics are published" (the error is only written to MUJOCO_LOG.TXT).
+  // The item height also changes with the UI font scale, so a threshold can't be set exactly by slider count; hence
+  // the conservative criterion "build only when both the joint and actuator counts are ≤100": the single-robot model (34 joints/29 actuators)
+  // is unaffected and behaves exactly as before; the multi-robot model builds no panels (hundreds of sliders couldn't be operated
+  // in the window anyway; control always goes through ROS topics).
   const bool build_item_panels = (m->njnt <= 100 && m->nu <= 100);
   if (build_item_panels) {
     MakeJointSection(sim, oldstate1[SECT_JOINT]);
@@ -1365,14 +1365,14 @@ void UiEvent(mjuiState* state) {
 
     // rendering section
     else if (it && it->sectionid == SECT_RENDERING) {
-      // 本工程补丁：上游对 Rendering 面板里任意一项的激活都执行下面的相机反推，
-      // 而本工程的仿真节点（SimNodeBase::InitTrackingCamera / SimZ01StdRobocup::InitCamera）
-      // 是直接写 sim->camera/cam.type 来启动跟踪相机的，从不设置 pert.select；
-      // 于是按下面板里任意一项（如 C=Contact Point、F=Contact Force 等可视化复选框、
-      // Label/Frame 下拉、Tree depth 滑条）都会走到 pert.select == 0 的分支，
-      // 把跟踪相机降级成自由相机——表现为镜头不再跟随机器人。
-      // 这里把反推限定为“Camera 下拉项本身被改动”，其它项不再触碰相机。
-      // 升级 mujoco 时注意保留本补丁。
+      // Patch in this project: upstream runs the camera back-calculation below when any item in the Rendering panel is activated,
+      // but this project's sim nodes (SimNodeBase::InitTrackingCamera / SimZ01StdRobocup::InitCamera)
+      // start the tracking camera by writing sim->camera/cam.type directly and never set pert.select;
+      // so pressing any item in the panel (e.g. visualization checkboxes such as C=Contact Point, F=Contact Force,
+      // the Label/Frame dropdowns, the Tree depth slider) would take the pert.select == 0 branch
+      // and downgrade the tracking camera to a free camera -- showing up as the view no longer following the robot.
+      // Here the back-calculation is limited to "the Camera dropdown itself was changed"; other items no longer touch the camera.
+      // Keep this patch when upgrading mujoco.
       if (it->pdata == &sim->camera) {
         // set camera in mjvCamera
         if (sim->camera == 0) {
@@ -2150,8 +2150,8 @@ void Simulate::LoadOnRenderThread() {
     mjv_makeSceneState(this->m_, this->d_, &this->scnstate_, kMaxGeom);
   }
 
-  // 深度相机槽位场景按需创建（见 BuildDepthCamScenes）；换模型后释放旧场景，
-  // 下次 Build 会按新模型的几何体数量重建。帧号保持单调，不在此重置。
+  // Depth camera slot scenes are created on demand (see BuildDepthCamScenes); after a model change the old scenes are freed,
+  // and the next Build recreates them sized for the new model's geom count. Frame numbers stay monotonic and are not reset here.
   for (auto& slot : depth_cams_) {
     if (slot.scn_initialized) {
       mjv_freeScene(&slot.scn);
@@ -2235,8 +2235,8 @@ void Simulate::LoadOnRenderThread() {
 
 //------------------------------- load model without GL (headless) --------------------------------
 void Simulate::LoadHeadless(mjModel* m, mjData* d, const char* displayed_filename) {
-  // 与 LoadOnRenderThread 对应的无窗口版本：由物理线程（主线程）直接调用，
-  // 不经过 loadrequest 握手，也绝不触碰 OpenGL。
+  // Windowless counterpart of LoadOnRenderThread: called directly by the physics thread (main thread),
+  // without the loadrequest handshake, and never touching OpenGL.
   this->mnew_ = m;
   this->dnew_ = d;
   mju::strcpy_arr(this->filename, displayed_filename);
@@ -2328,10 +2328,10 @@ void Simulate::LoadHeadless(mjModel* m, mjData* d, const char* displayed_filenam
     }
   }
 
-  // 无窗口模式不做任何渲染相关初始化：
+  // Windowless mode does no rendering-related initialization:
   //   mjv_makeScene / RefreshMjrContext / UiModify / mjv_updateScene /
-  //   SetWindowTitle / MakeUiSections / UpdateSettings 全部跳过。
-  // 这些都会创建 OpenGL 资源或依赖 GL 上下文。
+  //   SetWindowTitle / MakeUiSections / UpdateSettings are all skipped.
+  // All of these create OpenGL resources or depend on a GL context.
 
   this->pert.active = 0;
   this->pert.select = 0;
@@ -2343,7 +2343,7 @@ void Simulate::LoadHeadless(mjModel* m, mjData* d, const char* displayed_filenam
     mju::strcpy_arr(this->previous_filename, this->filename);
   }
 
-  // headless 下没有等待方，置位只为保持状态一致
+  // In headless mode nobody is waiting; the flag is set only to keep the state consistent
   this->loadrequest = 0;
   cond_loadrequest.notify_all();
 
@@ -2584,9 +2584,9 @@ void Simulate::Render() {
     }
   }
 
-  // 深度相机：按槽位请求渲染并回读像素（多机器人仿真可同时驱动多路）。
-  // 深度相机：场景已在 RenderLoop 的锁内由 BuildDepthCamScenes() 快照完成，
-  // 这里只做 GL 栅格化/回读，不访问 m_/d_，也不取 sim_->mtx。
+  // Depth cameras: request rendering per slot and read back pixels (multi-robot simulation can drive several at once).
+  // Depth cameras: the scenes were already snapshotted by BuildDepthCamScenes() under RenderLoop's lock;
+  // here only GL rasterization/readback is done, without accessing m_/d_ or taking sim_->mtx.
   RasterizeDepthCamFrames(rect);
 
   // finalize
@@ -2597,19 +2597,19 @@ bool Simulate::ConfigureDepthCamera(int slot, int cam_index, int width, int heig
   if (slot < 0 || slot >= kMaxDepthCameras || cam_index < 0 || width <= 0 || height <= 0) {
     return false;
   }
-  // 自包含锁：BuildDepthCamScenes() 在 sim_->mtx 内读取配置，消费者在 slot.mtx
-  // 内读取尺寸/缓冲。当前调用方都已在 sim_->mtx 内，递归锁无额外开销。
+  // Self-contained locking: BuildDepthCamScenes() reads the config under sim_->mtx, and consumers read size/buffers
+  // under slot.mtx. Current callers are all already inside sim_->mtx, so the recursive lock has no extra cost.
   const MutexLock lock(this->mtx);
   DepthCameraSlot& s = depth_cams_[slot];
   const std::lock_guard<std::mutex> slot_lock(s.mtx);
   s.cam_index = cam_index;
   s.width = width;
   s.height = height;
-  // 分辨率变化时丢弃旧缓冲，避免消费线程拿到尺寸不匹配的数据。
+  // Drop the old buffer when the resolution changes, so the consumer thread never gets data of mismatched size.
   s.rgb.clear();
   s.depth.clear();
-  // 不重置 s.frame：帧号必须保持单调，否则重配置（GUI Reload）后消费者持有的
-  // last_frame 会大于新帧号，导致长时间收不到新帧。
+  // Do not reset s.frame: frame numbers must stay monotonic, otherwise after reconfiguration (GUI Reload) the consumer's
+  // last_frame would be greater than the new frame number, and it would receive no new frames for a long time.
   return true;
 }
 
@@ -2623,9 +2623,9 @@ int Simulate::GetDepthCameraCount() const {
 }
 
 void Simulate::SetDepthPreviewSlot(int slot) {
-  // 无锁读取发生在 BuildDepthCamScenes()（持 sim_->mtx），这里同样加锁保证一致。
+  // The lock-free read happens in BuildDepthCamScenes() (holding sim_->mtx); lock here as well for consistency.
   const MutexLock lock(this->mtx);
-  // 越界值统一按"不画预览"处理。
+  // Out-of-range values are all treated as "no preview".
   depthcam_preview_slot = (slot >= 0 && slot < kMaxDepthCameras) ? slot : -1;
 }
 
@@ -2648,7 +2648,7 @@ bool Simulate::TryTakeDepthFrame(int slot, unsigned int& last_frame,
   const auto has_new_frame = [&s, last_frame] { return s.frame > last_frame; };
   if (!has_new_frame()) {
     if (timeout.count() <= 0) {
-      // 异步模式：本轮没拿到新帧就返回，调用方下一轮再试。
+      // Asynchronous mode: return if no new frame was obtained this round; the caller tries again next round.
       return false;
     }
     if (!s.cv.wait_for(lock, timeout, has_new_frame)) {
@@ -2673,10 +2673,10 @@ mjrRect Simulate::DepthCameraViewport(int slot, int width, int height,
                                          kMaxDepthCameras));
   const int margin = 10;
   if (count == 1) {
-    // 单相机：保持历史位置（窗口左上角，留 10px 边距）。
+    // Single camera: keep the historical position (window top-left, with a 10px margin).
     return {margin, rect.height - height - margin, width, height};
   }
-  // 多相机：左上角两列平铺，避开右侧的 UI 面板。
+  // Multiple cameras: tiled in two columns at the top-left, avoiding the UI panel on the right.
   const int gap = 6;
   const int col = slot % 2;
   const int row = slot / 2;
@@ -2685,15 +2685,15 @@ mjrRect Simulate::DepthCameraViewport(int slot, int width, int height,
   return {std::max(0, x), std::max(0, y), width, height};
 }
 
-//------------- 深度相机：场景快照（渲染线程，持 sim_->mtx） -------------
+//------------- Depth cameras: scene snapshot (render thread, holding sim_->mtx) -------------
 void Simulate::BuildDepthCamScenes() {
-  // RenderLoop 已在同一线程持有 sim_->mtx；这里递归加锁，保证方法自包含。
+  // RenderLoop already holds sim_->mtx on the same thread; lock recursively here so the method is self-contained.
   const MutexLock lock(this->mtx);
   if (m_ == nullptr || d_ == nullptr) {
     return;
   }
 
-  // pending 只允许存在于 Build 与同一帧随后的 Raster 之间。
+  // pending may only exist between Build and the subsequent Raster of the same frame.
   for (auto& s : depth_cams_) {
     s.pending = false;
     s.pending_readback = false;
@@ -2705,34 +2705,34 @@ void Simulate::BuildDepthCamScenes() {
   for (int slot = 0; slot < count; ++slot) {
     DepthCameraSlot& s = depth_cams_[slot];
     if (s.cam_index < 0 || s.cam_index >= m_->ncam || s.width <= 0 || s.height <= 0) {
-      // 配置无效：保留 request，等配置完成后下一帧再服务。
+      // Invalid config: keep the request and serve it on a later frame once configuration is complete.
       continue;
     }
     const bool requested = s.request.exchange(0, std::memory_order_acq_rel) != 0;
-    // 既没有请求、也不是常驻预览槽位时完全跳过：多路相机稳态下每帧只服务
-    // 到点的那一路，不做多余的 updateScene。
+    // Skip entirely when there is neither a request nor the permanent preview slot: in steady state with multiple cameras each frame only serves
+    // the one that is due, without extra updateScene calls.
     if (!requested && slot != preview) {
       continue;
     }
     if (!s.scn_initialized) {
-      // 场景按需创建（仍在 sim_->mtx 内），大小按模型几何体数量给。
+      // Scenes are created on demand (still inside sim_->mtx), sized by the model's geom count.
       mjv_defaultScene(&s.scn);
       mjv_makeScene(m_, &s.scn, std::min(kMaxGeom, m_->ngeom + 1024));
       s.scn_initialized = true;
     }
 
-    mjvCamera depth_cam = cam;  // cam/opt 同受 sim_->mtx 保护
+    mjvCamera depth_cam = cam;  // cam/opt are also protected by sim_->mtx
     depth_cam.type = mjCAMERA_FIXED;
     depth_cam.fixedcamid = s.cam_index;
-    // 图像内容 = 本次 mjv_updateScene 快照的物理状态：记录该时刻随帧传递，
-    // 发布端用它打 header.stamp，避免发布延迟被算成传感器时间差。
+    // Image content = the physics state of this mjv_updateScene snapshot: record that moment and pass it along with the frame,
+    // the publisher uses it for header.stamp, so publish latency isn't counted as a sensor time difference.
     s.pending_stamp_sec =
         std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-    // 与物理线程的 mj_step 串行化：接触可视化打开时
-    // mjv_updateScene -> addContactGeom -> mj_contactForce 不会再与 mj_step 竞争。
+    // Serialized with the physics thread's mj_step: when contact visualization is on,
+    // mjv_updateScene -> addContactGeom -> mj_contactForce no longer races with mj_step.
     mjv_updateScene(m_, d_, &opt, nullptr, &depth_cam, mjCAT_ALL, &s.scn);
 
-    // Raster 阶段不允许再访问 m_，这里把需要的标量一起快照。
+    // The Raster stage may no longer access m_, so the needed scalars are snapshotted here too.
     const double extent = m_->stat.extent;
     s.pending_width = s.width;
     s.pending_height = s.height;
@@ -2743,7 +2743,7 @@ void Simulate::BuildDepthCamScenes() {
   }
 }
 
-//----------- 深度相机：栅格化快照（渲染线程，锁外，不访问 m_/d_） -----------
+//----------- Depth cameras: rasterize snapshot (render thread, outside the lock, no m_/d_ access) -----------
 void Simulate::RasterizeDepthCamFrames(const mjrRect& rect) {
   const int count = std::max(
       0, std::min(depthcam_count.load(std::memory_order_relaxed), kMaxDepthCameras));
@@ -2766,17 +2766,17 @@ void Simulate::RasterizeDepthCamFrames(const mjrRect& rect) {
     mjr_render(viewport, &s.scn, &this->platform_ui->mjr_context());
 
     if (!readback) {
-      continue;  // 仅预览：不读像素，不递增帧号
+      continue;  // preview only: don't read pixels, don't increment the frame number
     }
 
     {
-      // 先写像素、再自增帧号：消费线程看到新帧号时像素一定已经写完。
+      // Write the pixels first, then increment the frame number: when the consumer thread sees the new frame number the pixels are guaranteed to be written.
       const std::lock_guard<std::mutex> lock(s.mtx);
       s.rgb.resize(static_cast<size_t>(width) * height * 3);
       s.depth.resize(static_cast<size_t>(width) * height);
       mjr_readPixels(s.rgb.data(), s.depth.data(), viewport, &this->platform_ui->mjr_context());
 
-      // 把归一化深度反变换为米（与原单相机实现一致）。
+      // Convert the normalized depth back to meters (same as the original single-camera implementation).
       for (size_t i = 0; i < s.depth.size(); ++i) {
         const float normalized_depth = s.depth[i];
         s.depth[i] = near_plane / (1.0f - normalized_depth * (1.0f - near_plane / far_plane));
@@ -2798,12 +2798,12 @@ void Simulate::RenderLoop() {
   mjv_defaultCamera(&this->cam);
   mjv_defaultOption(&this->opt);
 
-  // UI 降载/诊断旋钮（启动时读取一次）：
-  //   ZL_ROBOT_UI_HIDE_GROUP0=1 隐藏几何组0（机器人碰撞件与场外无限地面）
-  //   ZL_ROBOT_UI_HIDE_GROUP1=1 隐藏几何组1（机器人视觉 mesh，诊断用）
-  //   ZL_ROBOT_UI_NOTEX=1       关闭纹理显示（诊断用）
-  //   ZL_ROBOT_UI_FPS=N         软件限帧 N 帧/秒（N>0 生效；降低 llvmpipe 软渲染占用）
-  //   ZL_ROBOT_UI_FPS_LOG=1     周期性把实测帧率写日志（[mj_sim][ui] fps=X.X）
+  // UI load-reduction/diagnostic knobs (read once at startup):
+  //   ZL_ROBOT_UI_HIDE_GROUP0=1 hide geom group 0 (robot collision parts and the infinite ground outside the field)
+  //   ZL_ROBOT_UI_HIDE_GROUP1=1 hide geom group 1 (robot visual meshes, for diagnostics)
+  //   ZL_ROBOT_UI_NOTEX=1       disable texture display (for diagnostics)
+  //   ZL_ROBOT_UI_FPS=N         software frame limit of N frames/second (effective when N>0; reduces llvmpipe software rendering load)
+  //   ZL_ROBOT_UI_FPS_LOG=1     periodically log the measured frame rate ([mj_sim][ui] fps=X.X)
   const char* env_hide_g0 = std::getenv("ZL_ROBOT_UI_HIDE_GROUP0");
   if (env_hide_g0 != nullptr && std::atoi(env_hide_g0) == 1) {
     this->opt.geomgroup[0] = 0;
@@ -2847,8 +2847,8 @@ void Simulate::RenderLoop() {
   }
 
   // select default font
-  // font < 0 表示未由外部（viewer.font）指定，按屏幕 DPI 推断；否则沿用配置的档位，
-  // 但仍要据此换算出 mjr context 需要的百分比缩放。
+  // font < 0 means it was not specified externally (viewer.font), so infer from screen DPI; otherwise keep the configured level,
+  // but still convert it into the percentage scale the mjr context needs.
   int fontscale = ComputeFontScale(*this->platform_ui);
   if (this->font < 0) {
     this->font = fontscale / 50 - 1;
@@ -2942,9 +2942,9 @@ void Simulate::RenderLoop() {
       // update scene, doing a full sync if in fully managed mode
       if (!this->is_passive_) {
         Sync();
-        // 同一把锁内快照深度相机场景：与物理线程 mj_step/mj_forward 串行，
-        // 避免 mjv_updateScene 读到正在被 mj_collision 清空的 efc/contact 数据。
-        // GL 栅格化/回读在锁外由 Render() -> RasterizeDepthCamFrames() 完成。
+        // Snapshot the depth camera scenes under the same lock: serialized with the physics thread's mj_step/mj_forward,
+        // so mjv_updateScene doesn't read efc/contact data that mj_collision is clearing.
+        // GL rasterization/readback is done outside the lock by Render() -> RasterizeDepthCamFrames().
         BuildDepthCamScenes();
       } else {
         scnstate_.data.warning[mjWARN_VGEOMFULL].number +=
@@ -2969,8 +2969,8 @@ void Simulate::RenderLoop() {
       }
     }
 
-    // 可选软件限帧（ZL_ROBOT_UI_FPS）：帧末尾补齐到 1/ui_fps_limit_ 秒。
-    // 只降低窗口渲染节拍，物理线程与 ROS 收发不受影响（锁在 Sync 后已释放）。
+    // Optional software frame limit (ZL_ROBOT_UI_FPS): pad the end of each frame up to 1/ui_fps_limit_ seconds.
+    // Only lowers the window render tick; the physics thread and ROS I/O are unaffected (the lock was released after Sync).
     if (ui_fps_limit_ > 0) {
       const double target_seconds = 1.0 / ui_fps_limit_;
       const double elapsed =
@@ -2983,7 +2983,7 @@ void Simulate::RenderLoop() {
 
   if (!is_passive_) {
     mjv_freeScene(&this->scn);
-    // 深度相机槽位场景（按需创建，退出时统一释放）。
+    // Depth camera slot scenes (created on demand, all freed on exit).
     for (auto& slot : depth_cams_) {
       if (slot.scn_initialized) {
         mjv_freeScene(&slot.scn);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""实机位置监视：UDP 3940 位姿上报监听（pose_reporter → 裁判机，默认 10 Hz）。
+"""Real-robot position monitor: listens for UDP 3940 pose reports (pose_reporter -> referee machine, 10 Hz by default).
 
-协议（详见 pose_reporter.py 头注释）：
+Protocol (see the header comment of pose_reporter.py for details):
 
     RPSE1 {"v":1,"team":29,"player":1,"robot":"","seq":321,
            "x":1.234,"y":-0.567,"theta":0.891,
@@ -9,14 +9,14 @@
            "field":[14.0,8.5,2.1,2.6,1.5,3.0,5.8,1.0,4.0],
            "ball":{"x":2.1,"y":0.3,"age_ms":120}}
 
-两种用法:
-  1) 独立终端工具（本文件 __main__）:
+Two ways to use it:
+  1) Standalone terminal tool (this file's __main__):
        python3 pose_watch.py [--bind 0.0.0.0] [--port 3940] [--stale 0.6] [--timeout 3.0]
-     周期打印位置表；脚本化检查用 --wait 3（等到首个有效位姿，0=成功 / 1=超时）。
-  2) 被 gc_ui.py 复用（同目录 import）: PoseWatch 线程 + snapshot()，
-     位置表经 /api/poses 下发到网页面板。
+     prints the position table periodically; for scripted checks use --wait 3 (wait for the first valid pose, 0 = success / 1 = timeout).
+  2) Reused by gc_ui.py (same-directory import): PoseWatch thread + snapshot(),
+     the position table is delivered to the web panel via /api/poses.
 
-与 robot_watch.py（UDP 3939 心跳）互不干扰：两套监听、两个端口。
+Does not interfere with robot_watch.py (UDP 3939 heartbeat): two separate listeners on two ports.
 """
 from __future__ import annotations
 
@@ -30,13 +30,13 @@ import time
 
 MAGIC = b"RPSE1"
 DEFAULT_PORT = 3940
-DEFAULT_STALE = 0.6                  # 秒；超过即"位置陈旧"（10 Hz 约 6 帧）
-DEFAULT_TIMEOUT = 3.0                # 秒；超过即判离线（保留最后位置灰显）
-FIELD_MARGIN_M = 1.5                 # 场外待命/入场区：边线外 1.5 m 内不算越界
+DEFAULT_STALE = 0.6                  # seconds; beyond this the position is "stale" (about 6 frames at 10 Hz)
+DEFAULT_TIMEOUT = 3.0                # seconds; beyond this it is considered offline (last position kept, grayed out)
+FIELD_MARGIN_M = 1.5                 # off-field standby/entry zone: within 1.5 m outside the sideline is not out of bounds
 
 
 def parse_packet(data: bytes) -> dict | None:
-    """解析一帧位姿包；非法返回 None（调用方只累加 bad_total）。"""
+    """Parse one pose packet frame; returns None if invalid (the caller only increments bad_total)."""
     if len(data) < len(MAGIC) + 2 or data[:len(MAGIC)] != MAGIC:
         return None
     try:
@@ -88,7 +88,7 @@ def _as_float(value, default: float) -> float:
 
 
 def _as_field(value) -> list | None:
-    """9 元场地参数（length/width/penaltyDist/goalWidth/circle/...）；非法返回 None。"""
+    """9-element field parameters (length/width/penaltyDist/goalWidth/circle/...); returns None if invalid."""
     if not isinstance(value, (list, tuple)) or len(value) < 9:
         return None
     try:
@@ -114,7 +114,7 @@ def _as_ball(value) -> dict | None:
 
 
 def _wrap_pi(angle: float) -> float:
-    """归一化到 [-π, π)。"""
+    """Normalize to [-π, π)."""
     while angle >= math.pi:
         angle -= 2.0 * math.pi
     while angle < -math.pi:
@@ -123,7 +123,7 @@ def _wrap_pi(angle: float) -> float:
 
 
 def _mirror180(value: dict) -> dict:
-    """场地系 180° 旋转（对手 Brain 的 +x 指向我方球门）。"""
+    """180° rotation of the field frame (the opponent Brain's +x points at our goal)."""
     out = dict(value)
     out["x"] = -float(value["x"])
     out["y"] = -float(value["y"])
@@ -133,9 +133,9 @@ def _mirror180(value: dict) -> dict:
 
 
 class PoseWatch(threading.Thread):
-    """UDP 3940 位姿监听线程；按 (team, player) 维护最新位姿与年龄。
+    """UDP 3940 pose listener thread; keeps the latest pose and age per (team, player).
 
-    线程自身不打印（供 gc_ui.py 静默复用）；终端展示由 __main__ 负责。
+    The thread itself prints nothing (so gc_ui.py can reuse it silently); terminal display is handled by __main__.
     """
 
     def __init__(self, bind: str = "0.0.0.0", port: int = DEFAULT_PORT,
@@ -146,22 +146,22 @@ class PoseWatch(threading.Thread):
         self.port = port
         self.stale = float(stale)
         self.timeout = float(timeout)
-        # 显示基准 = 我方 Brain 场地系；对手（team != our_team）上报的坐标
-        # 旋转 180° 后叠加——两队 Brain 场地系天生互为镜像，直接混画会重叠在
-        # 同一半场。None = 不转换（单队 / 不关心方向）。
+        # Display reference = our Brain's field frame; coordinates reported by the opponent (team != our_team)
+        # are rotated 180° before overlaying -- the two teams' Brain field frames are inherently mirrored, so drawing them together directly would overlap them in
+        # the same half. None = no conversion (single team / direction not relevant).
         self.our_team = None if our_team is None else int(our_team)
         self._lock = threading.Lock()
-        self._robots: dict = {}      # (team, player) -> 解析后的条目 + 接收统计
+        self._robots: dict = {}      # (team, player) -> parsed entry + receive statistics
         self._recv_total = 0
         self._bad_total = 0
         self._field: list | None = None
         self._stop_flag = threading.Event()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        # 不设 SO_REUSEADDR：与 robot_watch 同样的策略，端口被占立即暴露。
+        # No SO_REUSEADDR: same policy as robot_watch, so an occupied port is exposed immediately.
 
-    # ---- 生命周期 --------------------------------------------------------
-    def start(self) -> None:  # noqa: A003（沿用 threading.Thread 接口）
-        """绑定端口并启动线程；端口被占用时抛 OSError（未启动线程）。"""
+    # ---- Lifecycle --------------------------------------------------------
+    def start(self) -> None:  # noqa: A003 (keeps the threading.Thread interface)
+        """Bind the port and start the thread; raises OSError if the port is in use (thread not started)."""
         self._sock.bind((self.bind, self.port))
         self._sock.settimeout(0.5)
         super().start()
@@ -175,7 +175,7 @@ class PoseWatch(threading.Thread):
         if self.is_alive():
             self.join(timeout=2.0)
 
-    # ---- 线程主体 --------------------------------------------------------
+    # ---- Thread body --------------------------------------------------------
     def run(self) -> None:
         while not self._stop_flag.is_set():
             try:
@@ -183,7 +183,7 @@ class PoseWatch(threading.Thread):
             except socket.timeout:
                 continue
             except OSError:
-                break                # stop() 关闭套接字
+                break                # stop() closed the socket
             entry = parse_packet(data)
             if entry is None:
                 with self._lock:
@@ -202,7 +202,7 @@ class PoseWatch(threading.Thread):
                     if seq > last_seq:
                         gaps += seq - last_seq - 1
                     elif seq < last_seq:
-                        resets += 1          # 上报器重启，序号归零
+                        resets += 1          # reporter restarted, sequence number reset to zero
                 entry.update(
                     last_seen=now,
                     first_seen=prev["first_seen"] if prev else now,
@@ -215,9 +215,9 @@ class PoseWatch(threading.Thread):
                 if entry["field"] is not None:
                     self._field = entry["field"]
 
-    # ---- 快照 ------------------------------------------------------------
+    # ---- Snapshot ------------------------------------------------------------
     def snapshot(self, now: float | None = None) -> dict:
-        """返回位置表（JSON 可序列化）；fresh/online 按本地接收年龄判定。"""
+        """Return the position table (JSON serializable); fresh/online are judged by local receive age."""
         now = time.time() if now is None else now
         with self._lock:
             bad = self._bad_total
@@ -228,7 +228,7 @@ class PoseWatch(threading.Thread):
                 age = now - entry["last_seen"]
                 x, y, theta = entry["x"], entry["y"], entry["theta"]
                 field_e = entry["field"] or field
-                # 初值 0/0/0 是 brain 未定位收敛时的 robotPoseToField 原值。
+                # The initial 0/0/0 is brain's raw robotPoseToField value before localization converges.
                 unlocalized = (abs(x) < 1e-6 and abs(y) < 1e-6
                                and abs(theta) < 1e-6)
                 in_field = True
@@ -245,11 +245,11 @@ class PoseWatch(threading.Thread):
                     "team": entry["team"],
                     "player": entry["player"],
                     "robot": entry["robot"],
-                    # x/y/theta = 显示系（我方 Brain 场地系，对手已旋转）
+                    # x/y/theta = display frame (our Brain's field frame; opponents already rotated)
                     "x": round(shown["x"], 4),
                     "y": round(shown["y"], 4),
                     "theta": round(shown["theta"], 4),
-                    # raw_* = 该机 Brain 原始场地系（排障用）
+                    # raw_* = that robot's original Brain field frame (for troubleshooting)
                     "raw_x": round(x, 4),
                     "raw_y": round(y, 4),
                     "raw_theta": round(theta, 4),
@@ -285,7 +285,7 @@ class PoseWatch(threading.Thread):
         }
 
 
-# ---- 终端展示 ------------------------------------------------------------
+# ---- Terminal display ------------------------------------------------------------
 def _print_table(snap: dict) -> None:
     stamp = time.strftime("%H:%M:%S")
     head = (f"[{stamp}] 位置 {snap['fresh']}/{snap['total']} 台新鲜 "

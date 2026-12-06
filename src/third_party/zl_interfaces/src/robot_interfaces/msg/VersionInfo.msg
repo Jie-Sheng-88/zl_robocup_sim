@@ -1,5 +1,5 @@
-# 机器人版本信息
-# robot_monitor 节点定时从 VERSION.txt 解析并发布
+# Robot version information
+# Parsed from VERSION.txt and published periodically by the robot_monitor node
 
-string version       # 版本号 e.g. "zl_robot-v1.1.11"
-string release_date  # 发布日期 e.g. "2025-07-17"
+string version       # Version string, e.g. "zl_robot-v1.1.11"
+string release_date  # Release date, e.g. "2025-07-17"

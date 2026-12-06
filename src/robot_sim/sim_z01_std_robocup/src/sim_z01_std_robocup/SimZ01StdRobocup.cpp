@@ -15,16 +15,16 @@ using namespace std::placeholders;
 namespace sim_z01_std_robocup {
 namespace {
 
-// 空闲/复位时的球门坐标兜底值（模型里读不到时才用）。
+// Fallback goal coordinates when idle/resetting (only used when they can't be read from the model).
 constexpr double kGoalOppositeX = 7.02;
 constexpr double kGoalSelfX = -7.02;
-// 球门"门口"高度：与 football_player 的 target_destination 约定一致。
+// Goal "mouth" height: consistent with football_player's target_destination convention.
 constexpr double kGoalPublishZ = 0.11;
-// 跟踪模式下的窗口相机预设（俯瞰模式用 config 里的 camera_* 参数）。
+// Window camera presets in tracking mode (overview mode uses the camera_* parameters from the config).
 constexpr double kTrackCameraDistance = 4.0;
 constexpr double kTrackCameraAzimuth = 145.0;
 constexpr double kTrackCameraElevation = -20.0;
-// 容量自检间隔与球状态发布节拍。
+// Capacity self-check interval and ball state publish tick.
 constexpr std::int64_t kCapacityCheckIntervalUs = 1000000;
 
 std::string DescribeRequest(uint32_t robot_mask, bool ball_reset) {
@@ -52,19 +52,19 @@ std::string DescribeRequest(uint32_t robot_mask, bool ball_reset) {
 
 SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
     : rng_(std::random_device{}()) {
-  // 与生成头做一次一致性自检：前缀拼错/模板改名会在这里立刻暴露。
+  // One consistency self-check against the generated header: a mistyped prefix / renamed template is exposed right here.
   ValidateAgainstGeneratedHeader();
 
   master_node_ = std::make_shared<rclcpp::Node>("sim_z01_std_robocup", options);
   DeclareParameters();
-  // viewer.gpu_offload 必须在创建 GLFW/GLX 之前应用；此处早于 Start()/Run()。
-  // headless 下不会创建窗口，跳过 PRIME offload 环境变量与日志。
+  // viewer.gpu_offload must be applied before GLFW/GLX is created; this is earlier than Start()/Run().
+  // In headless mode no window is created, so skip the PRIME offload environment variables and logs.
   if (!MujocoSimBase::DetectHeadlessMode()) {
     ::ApplyGpuOffloadEnvironment(viewer_options_);
   }
   CreateRobotChannels();
 
-  // ---- 全局（世界系）球与球门话题：这些是 6 台机器人共享的客观量 ----
+  // ---- Global (world frame) ball and goal topics: objective quantities shared by the 6 robots ----
   ball_pose_pub_ = master_node_->create_publisher<geometry_msgs::msg::Point>("/sim/ball_pose", 10);
   ball_twist_pub_ =
       master_node_->create_publisher<geometry_msgs::msg::Vector3>("/sim/ball_twist", 10);
@@ -105,7 +105,7 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
   reload_all_srv_ = master_node_->create_service<std_srvs::srv::Trigger>(
       "/reload_all_robot",
       std::bind(&SimZ01StdRobocup::HandleReloadAll, this, _1, _2));
-  // /reset_*：只挪基座（位置 + 朝向 + 基座速度清零），关节角/速度/力矩保持不变。
+  // /reset_*: only moves the base (position + heading + base velocity zeroed); joint angles/velocities/torques stay unchanged.
   reset_robot_srvs_.resize(RobotModelSpec::kRobotCount);
   for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
     const std::string name = "/reset_robot_0" + std::to_string(i + 1);
@@ -120,14 +120,14 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
   reset_ball_srv_ = master_node_->create_service<std_srvs::srv::Trigger>(
       "/reset_ball", std::bind(&SimZ01StdRobocup::HandleResetBall, this, _1, _2));
 
-  // 球门位置是静态量，5Hz 重发即可（晚启动的订阅者也能拿到）。
+  // The goal position is static, so re-sending at 5Hz is enough (late subscribers can still get it).
   goal_pub_timer_ = master_node_->create_wall_timer(
       std::chrono::milliseconds(200), std::bind(&SimZ01StdRobocup::PublishGoals, this));
 
-  // ---- 7 个节点共用一个 executor 线程 ----
+  // ---- The 7 nodes share one executor thread ----
   executor_ = std::make_unique<SimRosExecutor>([this]() {
     if (sim_ != nullptr) {
-      sim_->exitrequest.store(1);  // 通知 RenderLoop 退出，避免 launch 只能 SIGKILL
+      sim_->exitrequest.store(1);  // notify RenderLoop to exit, so launch doesn't have to SIGKILL
     }
   });
   executor_->AddNode(master_node_);
@@ -137,20 +137,20 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
 }
 
 SimZ01StdRobocup::~SimZ01StdRobocup() {
-  // 先停 spin 线程，保证后续成员析构时没有回调在访问它们。
+  // Stop the spin thread first, so no callback is accessing members while they are destroyed afterwards.
   if (executor_) {
     executor_->Stop();
   }
 }
 
 void SimZ01StdRobocup::DeclareParameters() {
-  // xml_path 由 launch 指向 share/mj_sim/description/Z01_std_robocup/xml/ 下的模型。
+  // xml_path is pointed by the launch to the model under share/mj_sim/description/Z01_std_robocup/xml/.
   xml_path = master_node_->declare_parameter<std::string>("xml_path", "");
   master_node_->declare_parameter<std::string>("record_folder", "");
   const bool enable_control = master_node_->declare_parameter<bool>("enable_control", true);
   state_publish_period_us_ =
       master_node_->declare_parameter<std::int64_t>("state_publish_period_us", 5000);
-  // 只声明不取值：实际值由 CreateRobotChannels 通过 parameter_overrides 注入机器人节点。
+  // Declared only, not read: the actual values are injected into the robot nodes by CreateRobotChannels via parameter_overrides.
   master_node_->declare_parameter<std::int64_t>("driver_status_period_ms", 200);
   base_z_ = master_node_->declare_parameter<double>("base_z", 1.0);
   const auto ball_spawn = master_node_->declare_parameter<std::vector<double>>(
@@ -190,13 +190,13 @@ void SimZ01StdRobocup::DeclareParameters() {
   initial_joint_positions_ = master_node_->declare_parameter<std::vector<double>>(
       "initial_joint_positions", std::vector<double>{});
 
-  // 窗口/物理节奏的分组参数：viewer.* 只影响界面显示，dynamics.* 只影响物理推进节奏。
-  // 参数名与默认值统一定义在 sim_common/SimRuntimeOptions.hpp（与单机 SimNodeBase 共用），
-  // 实际写入 sim_ 由 MujocoSimBase::ApplyStartupOptions() 在 RenderLoop() 之前完成。
+  // Grouped window/physics-pace parameters: viewer.* only affects the UI display, dynamics.* only affects the physics stepping pace.
+  // Parameter names and defaults are defined in sim_common/SimRuntimeOptions.hpp (shared with the single-robot SimNodeBase);
+  // the actual write into sim_ is done by MujocoSimBase::ApplyStartupOptions() before RenderLoop().
   viewer_options_ = sim_common::DeclareViewerOptions(master_node_.get());
   dynamics_options_ = sim_common::DeclareDynamicsOptions(master_node_.get());
-  // 误差注入：抽样在每台机器人的 RobotChannel::LoadModel() 里做（那里才知道关节表
-  // 与 timestep），这里只读取参数并注入给 6 台。
+  // Error injection: sampling is done in each robot's RobotChannel::LoadModel() (only there are the joint table
+  // and timestep known); here the parameters are only read and injected into the 6 robots.
   error_options_ = sim_common::DeclareErrorOptions(master_node_.get());
 
   const auto read_range = [](const std::vector<double>& values, const char* name) {
@@ -216,7 +216,7 @@ void SimZ01StdRobocup::DeclareParameters() {
       initial_joint_positions_.size() != static_cast<std::size_t>(RobotModelSpec::kJointCount)) {
     throw std::invalid_argument("initial_joint_positions 要么留空（全 0），要么给 29 个值");
   }
-  // robocup_sim 多机补丁：6 位 active mask，逗号或空格分隔。
+  // robocup_sim multi-robot patch: 6-bit active mask, separated by commas or spaces.
   const std::string mask_str =
       master_node_->declare_parameter<std::string>("robot_active_mask", "1,1,1,1,1,1");
   std::string normalized = mask_str;
@@ -283,12 +283,12 @@ void SimZ01StdRobocup::CreateRobotChannels() {
     opts.depthcam_wait_us = depthcam_wait_us_;
     opts.errors = error_options_;
 
-    // 机器人节点的参数用 parameter_overrides 注入：它们不在 YAML 的
-    // sim_z01_std_robocup 段里，避免"段名写错 -> 参数静默回默认值"。
+    // Robot node parameters are injected via parameter_overrides: they are not in the YAML's
+    // sim_z01_std_robocup section, avoiding "mistyped section name -> parameters silently revert to defaults".
     rclcpp::NodeOptions node_options;
-    // 关闭全局参数/remap：launch 命令行里的 __node:=sim_z01_std_robocup 会作用于
-    // 进程内所有节点，不关掉的话 6 个机器人节点会被改成同一个名字（话题前缀仍由
-    // topic_prefix 决定，所以功能不受影响，但节点名会重名、日志与 node list 混乱）。
+    // Disable global parameters/remaps: __node:=sim_z01_std_robocup on the launch command line would apply to
+    // all nodes in the process; without disabling it the 6 robot nodes would all be renamed to the same name (topic prefixes are still
+    // decided by topic_prefix, so functionality is unaffected, but node names would clash and logs and node list would be confusing).
     node_options.use_global_arguments(false);
     node_options.parameter_overrides({
         {"enable_control", enable_control},
@@ -305,13 +305,13 @@ void SimZ01StdRobocup::Start() {
   }
 }
 
-// ---------------------------------------------------------------- MuJoCo 生命周期
+// ---------------------------------------------------------------- MuJoCo lifecycle
 
 void SimZ01StdRobocup::InitRobotState(mjData* d) {
   if (m_ == nullptr || d == nullptr) {
     return;
   }
-  // 名字映射 + 场景查表都只需要 m_，在写 qpos 之前完成。
+  // Name mapping + scene lookups only need m_, and are done before writing qpos.
   if (!LookupSceneObjects()) {
     return;
   }
@@ -325,7 +325,7 @@ void SimZ01StdRobocup::InitRobotState(mjData* d) {
     return;
   }
 
-  // 6 台按出生点规则随机摆位：两条边线外，同队三台互距 >= min_teammate_distance。
+  // The 6 robots are placed randomly by the spawn rules: outside the two sidelines, teammates at least min_teammate_distance apart.
   std::vector<Eigen::Vector2d> team_poses[2];
   for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
     const int team = robots_[i]->team() - 1;
@@ -335,13 +335,13 @@ void SimZ01StdRobocup::InitRobotState(mjData* d) {
     RCLCPP_INFO(master_node_->get_logger(), "robot_0%d spawn: x=%.2f y=%.2f yaw=%.2f", i + 1,
                 pose.x, pose.y, pose.yaw);
   }
-  // 球放到场心（模型默认也是场心，这里再确保一次）。
+  // Put the ball at the center spot (the model default is also the center spot; ensure it once more here).
   ApplyBallPose(d, ball_spawn_);
   ApplyBallTwist(d, nullptr);
 }
 
 void SimZ01StdRobocup::InitInterface() {
-  // InitRobotState 已完成名字映射与查表；这里只标记接口可用。
+  // InitRobotState has already done the name mapping and lookups; here we only mark the interface as available.
   interface_ready_ = ball_body_id_ >= 0;
   if (!interface_ready_) {
     RCLCPP_ERROR(master_node_->get_logger(), "接口初始化失败：球/球门查表不完整");
@@ -378,9 +378,9 @@ void SimZ01StdRobocup::InitCamera() {
   {
     const std::unique_lock<std::recursive_mutex> lock(sim_->mtx);
     sim_->SetDepthCameraCount(RobotModelSpec::kRobotCount);
-    sim_->SetDepthPreviewSlot(-1);  // 6 路平铺预览没意义，关掉常驻预览
+    sim_->SetDepthPreviewSlot(-1);  // a tiled preview of 6 streams is pointless; turn off the permanent preview
     if (track_robot_index_ >= 1 && track_robot_index_ <= RobotModelSpec::kRobotCount) {
-      // 跟踪指定机器人（窗口 UI 里仍可手动改视角）。
+      // Track the specified robot (the view can still be changed manually in the window UI).
       sim_->cam.type = mjCAMERA_TRACKING;
       sim_->cam.fixedcamid = -1;
       sim_->cam.trackbodyid = robots_[track_robot_index_ - 1]->base_body_id();
@@ -390,7 +390,7 @@ void SimZ01StdRobocup::InitCamera() {
       sim_->camera = 1;
       RCLCPP_INFO(master_node_->get_logger(), "窗口相机跟踪 robot_0%d", track_robot_index_);
     } else {
-      // 默认自由俯瞰全场：机位固定在场心上方，看向场地中心。
+      // Default free overview of the whole field: camera fixed above the center spot, looking at the field center.
       sim_->cam.type = mjCAMERA_FREE;
       sim_->cam.fixedcamid = -1;
       sim_->cam.trackbodyid = 0;
@@ -422,7 +422,7 @@ void SimZ01StdRobocup::PostComputeControl(const mjModel* m, mjData* d) {
   if (d == nullptr) {
     return;
   }
-  // 每台机器人只改写自己那 29 个执行器，互不干扰。
+  // Each robot only rewrites its own 29 actuators, without interfering with each other.
   for (auto& robot : robots_) {
     robot->ApplyTorqueDelay(d);
   }
@@ -432,13 +432,13 @@ void SimZ01StdRobocup::ExchangeMessages(double sync_sim) {
   if (!interface_ready_ || d_ == nullptr) {
     return;
   }
-  // 复位/球操作在物理线程执行（ROS 回调只置位）：趁步进之前把状态改好。
+  // Reset/ball operations run on the physics thread (ROS callbacks only set bits): modify the state before stepping.
   ApplyPendingRequests(d_);
 
   const std::int64_t time_us = static_cast<std::int64_t>(d_->time * 1.0e6);
   const bool time_reset = (d_->time - sync_sim) <= 1.0e-4;
 
-  // robocup_sim 多机补丁：未上场机器人每个物理步冻结在场外。
+  // robocup_sim multi-robot patch: robots not on the field are frozen off the field every physics step.
   for (auto& robot : robots_) {
     if (!robot->active()) {
       robot->Park(d_);
@@ -458,7 +458,7 @@ void SimZ01StdRobocup::ExchangeMessages(double sync_sim) {
 
 void SimZ01StdRobocup::Cleanup() { interface_ready_ = false; }
 
-// ---------------------------------------------------------------- 场景查表
+// ---------------------------------------------------------------- Scene lookups
 
 bool SimZ01StdRobocup::LookupSceneObjects() {
   ball_body_id_ = mj_name2id(m_, mjOBJ_BODY, "soccer_ball");
@@ -473,7 +473,7 @@ bool SimZ01StdRobocup::LookupSceneObjects() {
   const int preview_body = mj_name2id(m_, mjOBJ_BODY, "ball_preview");
   ball_preview_mocap_id_ = preview_body >= 0 ? m_->body_mocapid[preview_body] : -1;
 
-  // 球门位置从模型读出（不硬编码）：team A 守 +x 球门、攻 -x 球门；team B 相反。
+  // Goal positions are read from the model (not hard-coded): team A defends the +x goal and attacks the -x goal; team B the opposite.
   const auto goal_x = [this](const char* name, double fallback) {
     const int id = mj_name2id(m_, mjOBJ_BODY, name);
     if (id < 0) {
@@ -482,8 +482,8 @@ bool SimZ01StdRobocup::LookupSceneObjects() {
     }
     return m_->body_pos[3 * id];
   };
-  goal_world_pos_[0][0] = goal_x("goal_self_post_l", kGoalSelfX);   // team A 进攻球门
-  goal_world_pos_[1][0] = goal_x("goal_oppo_group", kGoalOppositeX);  // team B 进攻球门
+  goal_world_pos_[0][0] = goal_x("goal_self_post_l", kGoalSelfX);   // team A's attacking goal
+  goal_world_pos_[1][0] = goal_x("goal_oppo_group", kGoalOppositeX);  // team B's attacking goal
   for (auto& goal : goal_world_pos_) {
     goal[1] = 0.0;
     goal[2] = kGoalPublishZ;
@@ -494,7 +494,7 @@ bool SimZ01StdRobocup::LookupSceneObjects() {
   return true;
 }
 
-// ---------------------------------------------------------------- 复位
+// ---------------------------------------------------------------- Reset
 
 SpawnPose SimZ01StdRobocup::SampleSpawn(
     int index, const std::vector<Eigen::Vector2d>& teammates) {
@@ -506,7 +506,7 @@ SpawnPose SimZ01StdRobocup::SampleSpawn(
   SpawnPose pose;
   pose.y = y;
   pose.z = base_z_;
-  // 朝向场内：+y 边线外朝 -y（yaw=-90°），-y 边线外朝 +y（yaw=+90°）。
+  // Facing into the field: outside the +y sideline faces -y (yaw=-90°), outside the -y sideline faces +y (yaw=+90°).
   pose.yaw = team_a ? -M_PI_2 : M_PI_2;
 
   for (int attempt = 0; attempt < spawn_max_attempts_; ++attempt) {
@@ -533,11 +533,11 @@ void SimZ01StdRobocup::ApplyPendingRequests(mjData* d) {
 
   const std::uint32_t reload_mask = reload_robot_mask_.exchange(0, std::memory_order_acq_rel);
   const std::uint32_t reset_mask = reset_robot_mask_.exchange(0, std::memory_order_acq_rel);
-  // 两种请求都要"摆到边线"，因此按并集统一采样一次出生点，再按各自的语义落位。
+  // Both request types must "place at the sideline", so spawn points are sampled once over the union, then each is placed by its own semantics.
   const std::uint32_t mask = reload_mask | reset_mask;
   if (mask != 0) {
-    // 同队内按序号顺序采样：后采样的机器人避开"本轮已摆好的同队位置"，
-    // 未被复位的同队机器人则用当前位置作为约束。
+    // Within a team, sample in index order: later-sampled robots avoid "teammate positions already placed this round",
+    // and teammates not being reset use their current positions as constraints.
     std::vector<Eigen::Vector2d> team_poses[2];
     for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
       if ((mask & (1u << i)) == 0) {
@@ -552,13 +552,13 @@ void SimZ01StdRobocup::ApplyPendingRequests(mjData* d) {
       const SpawnPose pose = SampleSpawn(i, team_poses[team]);
       const bool full_reload = (reload_mask & (1u << i)) != 0;
       if (full_reload) {
-        // /reload_*：基座位姿 + 关节角回到初始 + 速度清零 + 命令缓存清空（力矩归零）。
+        // /reload_*: base pose + joint angles back to initial + velocities zeroed + command cache cleared (torques zeroed).
         robots_[i]->ReloadToInitial(d, pose);
         RCLCPP_INFO(master_node_->get_logger(),
                     "robot_0%d reload: x=%.2f y=%.2f（关节回到初始位姿、速度清零、力矩清空）", i + 1,
                     pose.x, pose.y);
       } else {
-        // /reset_*：只挪基座（位置 + 朝向 + 基座速度清零），关节状态保持原样。
+        // /reset_*: only moves the base (position + heading + base velocity zeroed); joint state stays as is.
         if (!robots_[i]->ResetBase(d, pose)) {
           continue;
         }
@@ -613,7 +613,7 @@ void SimZ01StdRobocup::ApplyPendingRequests(mjData* d) {
       const double z = ball_preview_req_[2].load();
       d->mocap_pos[3 * ball_preview_mocap_id_ + 0] = x;
       d->mocap_pos[3 * ball_preview_mocap_id_ + 1] = y;
-      // z < 0 表示隐藏预览点（放到地面以下，和 football_player 的约定一致）。
+      // z < 0 means the preview point is hidden (placed below the ground, consistent with football_player's convention).
       d->mocap_pos[3 * ball_preview_mocap_id_ + 2] =
           z < 0.0 ? -std::abs(z) - 10.0 : z;
       changed = true;
@@ -621,7 +621,7 @@ void SimZ01StdRobocup::ApplyPendingRequests(mjData* d) {
   }
 
   if (changed) {
-    // 位置/速度改完后前向计算一次，保证接触、传感器等派生量立刻自洽。
+    // After changing position/velocity, run a forward computation once so derived quantities such as contacts and sensors are immediately consistent.
     mj_forward(m_, d);
   }
 }
@@ -630,7 +630,7 @@ void SimZ01StdRobocup::ApplyBallPose(mjData* d, const double* xyz) {
   if (ball_qpos_adr_ < 0 || d == nullptr || xyz == nullptr) {
     return;
   }
-  // 球半径 0.11：请求高度低于半径时按半径放置，避免把球埋进地面。
+  // Ball radius 0.11: when the requested height is below the radius, place it at the radius to avoid burying the ball in the ground.
   const double z = std::max(xyz[2], 0.11);
   d->qpos[ball_qpos_adr_ + 0] = xyz[0];
   d->qpos[ball_qpos_adr_ + 1] = xyz[1];
@@ -645,19 +645,19 @@ void SimZ01StdRobocup::ApplyBallTwist(mjData* d, const double* vxyz) {
   if (ball_dof_adr_ < 0 || d == nullptr) {
     return;
   }
-  // 自由关节有 6 个自由度：vxyz 只给世界系线速度（3 个），角速度一律清零。
+  // A free joint has 6 DOF: vxyz only gives the world-frame linear velocity (3); angular velocity is always zeroed.
   for (int i = 0; i < 6; ++i) {
     d->qvel[ball_dof_adr_ + i] = (vxyz != nullptr && i < 3) ? vxyz[i] : 0.0;
   }
 }
 
-// ---------------------------------------------------------------- 发布
+// ---------------------------------------------------------------- Publishing
 
 void SimZ01StdRobocup::PublishTick(const mjData* d, std::int64_t time_us, bool time_reset) {
   if (ball_body_id_ < 0) {
     return;
   }
-  // 与机器人通道同样的节拍对齐策略：时间重置/落后过多时重新对齐。
+  // Same tick alignment strategy as the robot channels: realign when time is reset/falls too far behind.
   if (time_reset || time_us + state_publish_period_us_ < next_ball_pub_time_us_) {
     next_ball_pub_time_us_ = time_us;
   }
@@ -666,7 +666,7 @@ void SimZ01StdRobocup::PublishTick(const mjData* d, std::int64_t time_us, bool t
   }
   next_ball_pub_time_us_ += state_publish_period_us_;
 
-  // 球的位置/速度（世界系）：6 台机器人共享的客观量，机器人侧自行换算到基座系。
+  // Ball position/velocity (world frame): objective quantities shared by the 6 robots; the robot side converts them to its base frame itself.
   geometry_msgs::msg::Point pose;
   pose.x = d->qpos[ball_qpos_adr_ + 0];
   pose.y = d->qpos[ball_qpos_adr_ + 1];
@@ -710,7 +710,7 @@ void SimZ01StdRobocup::CheckCapacity(const mjData* d) {
   }
 }
 
-// ---------------------------------------------------------------- 服务与订阅回调
+// ---------------------------------------------------------------- Service and subscription callbacks
 
 std::string SimZ01StdRobocup::StatusMessage(bool reload, uint32_t robot_mask,
                                             bool ball_reset) const {
@@ -742,7 +742,7 @@ void SimZ01StdRobocup::HandleReloadRobot(int index,
 void SimZ01StdRobocup::HandleReloadAll(const std_srvs::srv::Trigger::Request::SharedPtr& req,
                                        std_srvs::srv::Trigger::Response::SharedPtr res) {
   (void)req;
-  // 一次性置 6 位：6 台在同一个物理步内一起重载，而不是 6 次独立请求。
+  // Set all 6 bits at once: the 6 robots reload together in the same physics step, rather than as 6 independent requests.
   const uint32_t mask = (1u << RobotModelSpec::kRobotCount) - 1u;
   reload_robot_mask_.fetch_or(mask, std::memory_order_acq_rel);
   res->success = true;

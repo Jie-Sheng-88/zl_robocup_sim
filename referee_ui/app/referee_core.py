@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""裁判机（Game Controller）模拟器 —— HL v12 协议/状态机唯一实现（归属 referee_ui）。
+"""Referee machine (Game Controller) simulator -- the single implementation of the HL v12 protocol/state machine (owned by referee_ui).
 
-复刻 robocup_demo/src/game_controller/include/RoboCupGameControlData.h 的
-HL（Humanoid League）v12 布局，向 game_controller_node 监听的 UDP 端口
-（默认 127.0.0.1:3838）以 5 Hz 发送 688 字节数据包。本文件属 referee_ui，只依赖
-标准库，可随 referee_ui 整目录单独打包；sim_console/app/referee.py 是转发兼容层
-（老写法 from referee import ... 仍有效），改协议/状态机只改本文件。
+Replicates the HL (Humanoid League) v12 layout of robocup_demo/src/game_controller/include/RoboCupGameControlData.h,
+and sends 688-byte packets at 5 Hz to the UDP port that game_controller_node listens on
+(default 127.0.0.1:3838). This file belongs to referee_ui and depends only on the
+standard library, so it can be packaged on its own with the whole referee_ui directory; sim_console/app/referee.py is a forwarding compatibility layer
+(the old style `from referee import ...` still works); protocol/state-machine changes only go into this file.
 
-3+3 建模：playersPerTeam 由调用方给定（多机 3 / 单机 4）；每名球员 penalty 可
-独立设置（WS patch 键 penalize_our_players / penalize_opp_players，列表全量替换；
-旧布尔 penalize_our 兼容保留，映射 player_id 槽位）；未用槽位（players_per_team+1..11）
-恒填 PENALTY_SUBSTITUTE —— brain 侧 liveCount/gcAliveCount 遍历全部 11 槽位统计
-PENALTY_NONE，填充后即等于真实在场上人数。
+3+3 modeling: playersPerTeam is given by the caller (multi-robot 3 / single robot 4); each player's penalty can be
+set independently (WS patch keys penalize_our_players / penalize_opp_players, lists replace the whole set;
+the old boolean penalize_our is kept for compatibility, mapped to the player_id slot); unused slots (players_per_team+1..11)
+are always filled with PENALTY_SUBSTITUTE -- brain's liveCount/gcAliveCount iterate over all 11 slots counting
+PENALTY_NONE, so after filling the count equals the real number of players on the field.
 
-自检（不需要 ROS 环境）: python3 referee_ui/app/referee_core.py --selfcheck
+Self-check (no ROS environment needed): python3 referee_ui/app/referee_core.py --selfcheck
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import threading
 import time
 
 # ---------------------------------------------------------------------------
-# 常量（对齐 RoboCupGameControlData.h / SPLCoachMessage.h）
+# Constants (aligned with RoboCupGameControlData.h / SPLCoachMessage.h)
 # ---------------------------------------------------------------------------
 SPL_COACH_MESSAGE_SIZE = 253
 HL_MAX_NUM_PLAYERS = 11
@@ -57,7 +57,7 @@ STATE2_GOAL_KICK = 8
 STATE2_THROW_IN = 9
 
 PENALTY_NONE = 0
-PENALTY_SUBSTITUTE = 14   # 未用槽位填充：brain 只统计 PENALTY_NONE 为活人数
+PENALTY_SUBSTITUTE = 14   # filler for unused slots: brain only counts PENALTY_NONE as alive players
 PENALTY_MANUAL = 15
 
 STATE_NAMES = {
@@ -79,7 +79,7 @@ SECONDARY_NAMES = {
     STATE2_THROW_IN: "THROW_IN",
 }
 
-# 自动时间线的各阶段时长（秒），沿用早期假裁判实现（fake_referee.cpp）的历史时序
+# Duration (seconds) of each phase of the automatic timeline, following the historical timing of the early fake referee implementation (fake_referee.cpp)
 TIMELINE = [
     (STATE_INITIAL, 5, "INITIAL 备场"),
     (STATE_READY, 10, "READY 入场站位"),
@@ -88,40 +88,40 @@ TIMELINE = [
     (STATE_FINISHED, 3, "FINISHED 结束"),
 ]
 
-# 出界判罚的自动子状态时序（对齐 Brain gameSubStateMap）：0=STOP 1=GET_READY 2=SET。
-# 出界 → STOP（摆球定位）→ GET_READY（双方走位）→ SET（静止待哨）→ 清空二级
-# 状态恢复比赛，随后由 Brain 的 isFreekickKickingOff 窗口接管踢球。
-# begin_freekick(wait_kicker=True) 时 GET_READY 不按固定 6s 推进：挂起等待
-# note_kicker_ready() 的就位信号（发球方到位）后立即进入 SET；
-# FREEKICK_READY_TIMEOUT 为兜底放行上限（None = 无限等待，防机器人故障永久挂起）。
+# Automatic sub-state timing for out-of-bounds calls (aligned with Brain gameSubStateMap): 0=STOP 1=GET_READY 2=SET.
+# Out of bounds -> STOP (ball placement) -> GET_READY (both teams position) -> SET (still, waiting for the whistle) -> clear the secondary
+# state and resume play; Brain's isFreekickKickingOff window then takes over the kick.
+# With begin_freekick(wait_kicker=True), GET_READY does not advance after a fixed 6s: it waits for
+# the in-position signal from note_kicker_ready() (kicking side in place) and then enters SET immediately;
+# FREEKICK_READY_TIMEOUT is the fallback release limit (None = wait forever; the timeout prevents a faulty robot from hanging the match).
 FREEKICK_STAGES = [(0, 1.5), (1, 6.0), (2, 2.5)]
 FREEKICK_READY_TIMEOUT = 30.0
 
-# 进球重开仪式（对齐真实 GC：进球 → 失球方开球 → READY → SET → PLAYING；
-# 时长与 TIMELINE 的 READY/SET 阶段一致）
+# Goal restart ceremony (aligned with the real GC: goal -> conceding side kicks off -> READY -> SET -> PLAYING;
+# durations match the READY/SET phases of TIMELINE)
 GOAL_RESTART_STAGES = [(STATE_READY, 10.0), (STATE_SET, 5.0)]
 
-# 进球重开的就位闸门（P0 = 手动放行）：进球后 READY 不再盲等 10s，而是挂起
-# 等「全部机器人已回到位置」的放行信号（面板按钮 / HTTP {"cmd":"goal_ready"}），
-# 信号到达即进 SET（SET 保留完整时长）。进球瞬间各机多半还在对方半场、速度已
-# 归零，纯计时推进必然出现「没回位就 SET/PLAYING」，故加闸门：
-#   GOAL_READY_MIN_HOLD   最短保持（防进球瞬间「原地没动」被立即判成就位）
-#   GOAL_READY_TIMEOUT    兜底放行上限（防机器人故障把比赛永久挂死）
-#   GOAL_READY_WAIT_DEFAULT 默认关：sim_console 无操作员，保持原固定计时行为；
-#                         裁判机面板由 gc_ui.py 显式开启
+# In-position gate for the goal restart (P0 = manual release): after a goal, READY no longer waits blindly for 10s but
+# waits for the "all robots back in position" release signal (panel button / HTTP {"cmd":"goal_ready"}),
+# and enters SET when the signal arrives (SET keeps its full duration). At the moment of a goal most robots are still in the opponent half with velocity already
+# zeroed, so pure timer-based advancing inevitably leads to "SET/PLAYING before getting back", hence the gate:
+#   GOAL_READY_MIN_HOLD   minimum hold (prevents "not moved at all" right at the goal being judged as in position immediately)
+#   GOAL_READY_TIMEOUT    fallback release limit (prevents a faulty robot from hanging the match forever)
+#   GOAL_READY_WAIT_DEFAULT off by default: sim_console has no operator, so it keeps the original fixed-timer behavior;
+#                         the referee-machine panel enables it explicitly via gc_ui.py
 GOAL_READY_MIN_HOLD = 3.0
 GOAL_READY_TIMEOUT = 30.0
 GOAL_READY_WAIT_DEFAULT = False
 
 
 # ---------------------------------------------------------------------------
-# HL v12 结构体（ctypes 复刻；_pack_=1 与 C 布局逐字节一致）
+# HL v12 structs (ctypes replica; _pack_=1 matches the C layout byte for byte)
 # ---------------------------------------------------------------------------
 class HlRobotInfo(ctypes.LittleEndianStructure):
     _pack_ = 1
     _fields_ = [
-        ("penalty", ctypes.c_uint8),             # 罚下状态
-        ("secsTillUnpenalised", ctypes.c_uint8),  # 预计解罚剩余秒数
+        ("penalty", ctypes.c_uint8),             # penalty state
+        ("secsTillUnpenalised", ctypes.c_uint8),  # estimated seconds remaining until unpenalized
         ("numberOfWarnings", ctypes.c_uint8),
         ("yellowCardCount", ctypes.c_uint8),
         ("redCardCount", ctypes.c_uint8),
@@ -156,8 +156,8 @@ class HlRoboCupGameControlData(ctypes.LittleEndianStructure):
         ("firstHalf", ctypes.c_uint8),
         ("kickOffTeam", ctypes.c_uint8),
         ("secondaryState", ctypes.c_uint8),
-        # 注意：C 侧是 char[4]（有符号）。brain 直接把 byte1 当索引取
-        # {STOP, GET_READY, SET}，因此 byte1 必须保持 0..2，否则内存越界。
+        # Note: on the C side this is char[4] (signed). brain uses byte1 directly as an index into
+        # {STOP, GET_READY, SET}, so byte1 must stay within 0..2, otherwise memory is accessed out of bounds.
         ("secondaryStateInfo", ctypes.c_uint8 * 4),
         ("dropInTeam", ctypes.c_uint8),
         ("dropInTime", ctypes.c_uint16),
@@ -168,7 +168,7 @@ class HlRoboCupGameControlData(ctypes.LittleEndianStructure):
 
 
 def selfcheck() -> bool:
-    """结构体尺寸与关键偏移自检，返回是否通过。"""
+    """Self-check of struct size and key offsets; returns whether it passed."""
     expected = {
         "HlRobotInfo": (6, 6),
         "HlTeamInfo": (332, 332),
@@ -199,7 +199,7 @@ def selfcheck() -> bool:
             ok = False
         print(f"  [{flag}] offsetof(HlRoboCupGameControlData, {field}) = {got}（期望 {want}）")
 
-    # 构造一个真实数据包并检查包头、版本、总长
+    # Build a real packet and check the header, version and total length
     data = HlRoboCupGameControlData()
     ctypes.memset(ctypes.byref(data), 0, ctypes.sizeof(data))
     data.header = GAMECONTROLLER_STRUCT_HEADER
@@ -220,16 +220,16 @@ def selfcheck() -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 裁判机运行时
+# Referee machine runtime
 # ---------------------------------------------------------------------------
 class RefereeSim:
-    """裁判机状态 + 5 Hz UDP 发送线程；面板可在运行时修改。"""
+    """Referee machine state + 5 Hz UDP send thread; the panel can modify it at runtime."""
 
     def __init__(self, target: str = "127.0.0.1", port: int = GAMECONTROLLER_PORT,
                  team_id: int = 29, opponent_team_id: int = 30,
                  player_id: int = 1, players_per_team: int = 4):
-        # RLock：_run 持锁期间会再调用 build_packet()/snapshot()（均内部加锁），
-        # 普通 Lock 会在第一轮发送时自死锁，导致快照接口一并阻塞。
+        # RLock: while _run holds the lock it calls build_packet()/snapshot() again (both lock internally);
+        # a plain Lock would self-deadlock on the first send round, blocking the snapshot interface as well.
         self._lock = threading.RLock()
         self.target = target
         self.port = port
@@ -238,7 +238,7 @@ class RefereeSim:
         self.player_id = player_id
         self.players_per_team = players_per_team
 
-        # 运行时可调状态（默认值：启用发送、手动 INITIAL）
+        # Runtime-adjustable state (defaults: sending enabled, manual INITIAL)
         self.enabled = True
         self.auto = False
         self.state = STATE_INITIAL
@@ -248,26 +248,26 @@ class RefereeSim:
         self.kick_off_team = team_id              # team_id / opponent / DROPBALL
         self.our_score = 0
         self.opp_score = 0
-        # 逐球员罚下（1..players_per_team 可独立设置；其余槽位恒为 SUBSTITUTE）
+        # Per-player penalties (1..players_per_team can be set independently; other slots are always SUBSTITUTE)
         self.penalize_our_players = set()
         self.penalize_opp_players = set()
 
-        # 自动时间线游标
+        # Automatic timeline cursor
         self._phase_index = 0
         self._phase_start = time.monotonic()
 
-        # 任意球自动时序游标（None = 无进行中的出界判罚）
+        # Free-kick automatic timing cursor (None = no out-of-bounds call in progress)
         self._fk_stage = None
         self._fk_stage_start = 0.0
-        self._fk_wait_kicker = False    # True = GET_READY 挂起等发球方到位（begin_freekick 选用）
-        self._fk_kicker_ready = False   # 就位信号（note_kicker_ready）已收到
+        self._fk_wait_kicker = False    # True = GET_READY waits for the kicking side to be in position (chosen by begin_freekick)
+        self._fk_kicker_ready = False   # in-position signal (note_kicker_ready) received
 
-        # 进球重开仪式游标（None = 无重开；auto 开启时改由时间线推进）
+        # Goal restart ceremony cursor (None = no restart; when auto is on, the timeline advances it instead)
         self._gr_stage = None
         self._gr_stage_start = 0.0
 
-        # 进球重开就位闸门：_gr_wait_ready = READY 正挂起等放行、
-        # _gr_ready = 已收到放行信号、_gr_gate_start = 闸门起点（两条推进路径共用）
+        # Goal restart in-position gate: _gr_wait_ready = READY currently waiting for release,
+        # _gr_ready = release signal received, _gr_gate_start = gate start time (shared by both advance paths)
         self.wait_goal_ready = GOAL_READY_WAIT_DEFAULT
         self.goal_ready_min_hold = GOAL_READY_MIN_HOLD
         self.goal_ready_timeout = GOAL_READY_TIMEOUT
@@ -275,7 +275,7 @@ class RefereeSim:
         self._gr_ready = False
         self._gr_gate_start = 0.0
 
-        # 比赛时钟游标：secs_remaining 仅在 PLAYING 期间按真实时间递减
+        # Match clock cursor: secs_remaining only counts down in real time during PLAYING
         self._clock_last = time.monotonic()
         self._clock_acc = 0.0
 
@@ -287,7 +287,7 @@ class RefereeSim:
         self._thread = None
         self._stop = threading.Event()
 
-    # -- 生命周期 ----------------------------------------------------------
+    # -- Lifecycle ----------------------------------------------------------
     def start(self) -> None:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="referee-udp", daemon=True)
@@ -304,11 +304,11 @@ class RefereeSim:
                 pass
             self._sock = None
 
-    # -- 面板交互 ----------------------------------------------------------
+    # -- Panel interaction ----------------------------------------------------------
     def update(self, patch: dict) -> None:
-        """应用面板提交的补丁；非法值忽略。"""
+        """Apply a patch submitted by the panel; invalid values are ignored."""
         with self._lock:
-            # 面板手动介入比赛流程即接管任意球/重开仪式时序（清空自动推进游标）
+            # Manual panel intervention in the match flow takes over the free-kick/restart-ceremony timing (clears the auto-advance cursors)
             if any(k in patch for k in ("state", "secondary_state", "kick_off_team")):
                 self._fk_stage = None
                 self._fk_wait_kicker = False
@@ -326,7 +326,7 @@ class RefereeSim:
                 except (TypeError, ValueError):
                     pass
             if "goal_ready_timeout" in patch:
-                # None = 不设兜底（不推荐：机器人故障会让比赛永久挂起）
+                # None = no fallback (not recommended: a faulty robot would hang the match forever)
                 try:
                     v = patch["goal_ready_timeout"]
                     self.goal_ready_timeout = None if v is None else max(0.0, float(v))
@@ -335,8 +335,8 @@ class RefereeSim:
             if "auto" in patch:
                 new_auto = bool(patch["auto"])
                 if new_auto and not self.auto:
-                    # 对齐到当前状态所在阶段重新计时；重开仪式改由时间线推进
-                    # （已挂起的就位闸门保留：_advance_auto 同样受闸门约束）
+                    # Re-time aligned to the phase of the current state; the restart ceremony is advanced by the timeline instead
+                    # (an already-waiting in-position gate is kept: _advance_auto is subject to the gate as well)
                     self._phase_index = 0
                     for i, (st, _d, _n) in enumerate(TIMELINE):
                         if st == self.state:
@@ -345,7 +345,7 @@ class RefereeSim:
                     self._phase_start = time.monotonic()
                     self._gr_stage = None
                 elif not new_auto and self.auto and self._gr_wait_ready:
-                    # auto 关闭时把挂起的闸门接到一次性序列，避免停在 READY
+                    # When auto is turned off, hand the waiting gate over to the one-shot sequence to avoid getting stuck in READY
                     self._gr_stage = 0
                     self._gr_stage_start = time.monotonic()
                 self.auto = new_auto
@@ -356,9 +356,9 @@ class RefereeSim:
                     st = -1
                 if st in STATE_NAMES:
                     self.state = st
-                    self.auto = False  # 手动指定状态即退出自动时间线
+                    self.auto = False  # manually setting the state exits the automatic timeline
             if "secs_remaining" in patch:
-                # 时钟与自动时间线解耦：手动应用数值不再切换状态循环
+                # Clock decoupled from the automatic timeline: manually applied values no longer switch the state cycle
                 try:
                     self.secs_remaining = max(0, min(65535, int(patch["secs_remaining"])))
                 except (TypeError, ValueError):
@@ -393,7 +393,7 @@ class RefereeSim:
                     self.opp_score = max(0, min(255, int(patch["opp_score"])))
                 except (TypeError, ValueError):
                     pass
-            # 逐球员罚下：列表形式为全量替换；兼容旧的布尔 penalize_our（映射 player_id）
+            # Per-player penalties: the list form replaces the whole set; compatible with the old boolean penalize_our (mapped to player_id)
             if "penalize_our" in patch:
                 if bool(patch["penalize_our"]):
                     self.penalize_our_players.add(self.player_id)
@@ -408,13 +408,13 @@ class RefereeSim:
                 if parsed is not None:
                     self.penalize_opp_players = parsed
 
-    # -- 任意球自动时序 ----------------------------------------------------
+    # -- Free-kick automatic timing ----------------------------------------------------
     def begin_freekick(self, secondary_state: int, team: int, wait_kicker: bool = False) -> None:
-        """出界判罚入口：设置二级状态与球权方，并启动子状态自动时序。
+        """Entry point for an out-of-bounds call: sets the secondary state and the possession side, and starts the sub-state automatic timing.
 
-        wait_kicker=True 时 GET_READY 不按固定时长推进，而是挂起等待
-        note_kicker_ready() 的就位信号（发球方到位）后才进入 SET——
-        "发任意球不按定时、球员到位再进入下一步"。
+        With wait_kicker=True, GET_READY does not advance after a fixed duration but waits for
+        the in-position signal from note_kicker_ready() (kicking side in place) before entering SET --
+        "free kicks don't run on a timer; move to the next step once the players are in position".
         """
         with self._lock:
             if secondary_state not in SECONDARY_NAMES or secondary_state < STATE2_DIRECT_FREEKICK:
@@ -429,23 +429,23 @@ class RefereeSim:
             self._fk_kicker_ready = False
 
     def note_kicker_ready(self) -> None:
-        """发球方已就位信号（外部判定方如 match_official，或面板操作员）:
-        放行挂起的 GET_READY，立即进入 SET。"""
+        """Kicking-side in-position signal (from an external judge such as match_official, or the panel operator):
+        releases the waiting GET_READY and enters SET immediately."""
         with self._lock:
             self._fk_kicker_ready = True
 
     def note_goal_ready(self) -> None:
-        """进球重开的就位放行信号（面板「就位完成 → 放行」/ 外部判罚程序）:
-        放行挂起的 READY，立即进入 SET。"""
+        """In-position release signal for the goal restart (panel "in position -> release" / external judging program):
+        releases the waiting READY and enters SET immediately."""
         with self._lock:
             self._gr_ready = True
 
     def _goal_gate_open(self, now: float) -> bool:
-        """进球重开 READY 闸门是否放行；调用方须持有锁。
+        """Whether the goal-restart READY gate releases; the caller must hold the lock.
 
-        未启用（wait_goal_ready=False，或当前不是进球重开）恒放行，保持旧
-        固定计时行为。启用时必须同时满足：已过最短保持 + 已收到放行信号；
-        兜底超时到点强制放行，防机器人故障把比赛挂死。
+        When not enabled (wait_goal_ready=False, or not currently a goal restart) it always releases, keeping the old
+        fixed-timer behavior. When enabled, both must hold: the minimum hold has elapsed + the release signal was received;
+        when the fallback timeout is reached it releases forcibly, so a faulty robot cannot hang the match.
         """
         if not self._gr_wait_ready:
             return True
@@ -457,7 +457,7 @@ class RefereeSim:
                 and now - self._gr_gate_start >= self.goal_ready_timeout)
 
     def cancel_freekick(self) -> None:
-        """打断任意球时序并恢复常规比赛（进球/复位/手动介入/离开 PLAYING）。"""
+        """Interrupt the free-kick timing and resume normal play (goal / reset / manual intervention / leaving PLAYING)."""
         with self._lock:
             self._fk_stage = None
             self._fk_wait_kicker = False
@@ -467,10 +467,10 @@ class RefereeSim:
             self.secondary_sub = 0
 
     def _advance_freekick(self, now: float) -> None:
-        """推进任意球子状态时序；调用方须持有锁。
+        """Advance the free-kick sub-state timing; the caller must hold the lock.
 
-        wait_kicker 模式：GET_READY（stage 1）不看时长——挂起直到收到就位信号
-        （或兜底超时 FREEKICK_READY_TIMEOUT）后立即进入 SET；SET 仍保留完整时长。
+        wait_kicker mode: GET_READY (stage 1) ignores the duration -- it waits until the in-position signal is received
+        (or the fallback timeout FREEKICK_READY_TIMEOUT) and then enters SET immediately; SET still keeps its full duration.
         """
         if self._fk_stage is None:
             return
@@ -484,10 +484,10 @@ class RefereeSim:
                 if not self._fk_kicker_ready:
                     if (FREEKICK_READY_TIMEOUT is not None
                             and now - self._fk_stage_start >= FREEKICK_READY_TIMEOUT):
-                        self._fk_kicker_ready = True    # 兜底放行，防永久挂起比赛
+                        self._fk_kicker_ready = True    # fallback release, prevents hanging the match forever
                     else:
-                        return                          # 挂起 GET_READY，等发球方到位
-                # 到位即走：立即进入 SET，以当前时刻为阶段起点（SET 时长得完整）
+                        return                          # GET_READY waiting for the kicking side to be in position
+                # Go once in position: enter SET immediately, using the current time as the phase start (SET gets its full duration)
                 self._fk_stage += 1
                 self._fk_stage_start = now
                 if self._fk_stage >= len(FREEKICK_STAGES):
@@ -502,46 +502,46 @@ class RefereeSim:
             self._fk_stage_start += dur
             self._fk_stage += 1
             if self._fk_stage >= len(FREEKICK_STAGES):
-                # 时序结束：球已就位，清除二级状态恢复比赛
+                # Timing finished: ball is in place; clear the secondary state and resume play
                 self._fk_stage = None
                 self.secondary_state = STATE2_NORMAL
                 self.secondary_sub = 0
                 self._fk_wait_kicker = False
                 self._fk_kicker_ready = False
 
-    # -- 进球结算 / 重开仪式 -----------------------------------------------
+    # -- Goal scoring / restart ceremony -----------------------------------------------
     def apply_goal(self, our_goals: int, opp_goals: int) -> None:
-        """进球结算：比分累计 + 交换开球权（失球方开球）+ 重开仪式。
+        """Goal scoring: add to the score + swap kick-off (the conceding side kicks off) + restart ceremony.
 
-        启用且处于 PLAYING 时进入重开仪式（READY →（就位放行）→ SET → PLAYING）；
-        其余状态仅结算比分与开球权（如仪式进行中再次进球，则继续原仪式）。
+        When enabled and in PLAYING, enter the restart ceremony (READY -> (in-position release) -> SET -> PLAYING);
+        in other states only the score and kick-off are settled (if another goal happens during the ceremony, the original ceremony continues).
         """
         with self._lock:
             self.our_score = min(255, self.our_score + max(0, int(our_goals)))
             self.opp_score = min(255, self.opp_score + max(0, int(opp_goals)))
-            # 交换开球权：我方进球 → 对方开球；对方进球 → 我方开球
+            # Swap kick-off: we score -> opponent kicks off; opponent scores -> we kick off
             if our_goals:
                 self.kick_off_team = self.opponent_team_id
             elif opp_goals:
                 self.kick_off_team = self.team_id
-            # 进球即结束进行中的出界判罚（回到常规重开流程）
+            # A goal ends any out-of-bounds call in progress (back to the normal restart flow)
             self.secondary_state = STATE2_NORMAL
             self.secondary_sub = 0
             self._fk_stage = None
             self._fk_wait_kicker = False
             self._fk_kicker_ready = False
             if self.enabled and self.state == STATE_PLAYING:
-                self.begin_goal_restart()   # RLock 可重入
+                self.begin_goal_restart()   # RLock is re-entrant
 
     def begin_goal_restart(self, wait_ready: "bool | None" = None) -> None:
-        """进球重开入口：清判罚、状态置 READY（失球方开球由调用方设置）。
+        """Goal restart entry point: clear penalties, set the state to READY (kick-off for the conceding side is set by the caller).
 
-        auto 开启：把自动时间线对齐到 READY 阶段里程碑（随后由 _advance_auto
-        推进 READY → SET → PLAYING）；auto 关闭：由 _gr_stage 一次性序列推进。
+        auto on: align the automatic timeline to the READY phase milestone (then _advance_auto
+        advances READY -> SET -> PLAYING); auto off: advanced by the _gr_stage one-shot sequence.
 
-        wait_ready=True 时两条推进路径的 READY 都不看时长——挂起等
-        note_goal_ready() 的放行信号（或兜底超时）后立即进入 SET；
-        None = 用实例配置 wait_goal_ready（面板默认开、sim_console 默认关）。
+        With wait_ready=True, READY on both advance paths ignores the duration -- it waits for
+        the release signal from note_goal_ready() (or the fallback timeout) and then enters SET immediately;
+        None = use the instance setting wait_goal_ready (panel default on, sim_console default off).
         """
         with self._lock:
             self.secondary_state = STATE2_NORMAL
@@ -567,11 +567,11 @@ class RefereeSim:
                 self._gr_stage_start = time.monotonic()
 
     def _advance_goal_restart(self, now: float) -> None:
-        """推进进球重开仪式一次性序列（auto 关闭时启用）；调用方须持有锁。"""
+        """Advance the goal-restart ceremony one-shot sequence (used when auto is off); the caller must hold the lock."""
         if self._gr_stage is None:
             return
         if not self.enabled:
-            self._gr_stage = None   # 停发即操作员接管
+            self._gr_stage = None   # stopping sending means the operator takes over
             self._gr_wait_ready = False
             self._gr_ready = False
             return
@@ -580,9 +580,9 @@ class RefereeSim:
             self.state = st
             if st == STATE_READY:
                 if not self._goal_gate_open(now):
-                    return                      # 挂起 READY，等就位放行 / 兜底超时
+                    return                      # READY waiting for in-position release / fallback timeout
                 if self._gr_wait_ready:
-                    # 到位即走：以放行时刻为 SET 起点，SET 保留完整时长
+                    # Go once in position: use the release time as the SET start; SET keeps its full duration
                     self._gr_wait_ready = False
                     self._gr_stage += 1
                     self._gr_stage_start = now
@@ -598,9 +598,9 @@ class RefereeSim:
                 self._gr_stage = None
                 self.state = STATE_PLAYING
 
-    # -- 逐球员罚下 --------------------------------------------------------
+    # -- Per-player penalties --------------------------------------------------------
     def _parse_players(self, values):
-        """解析球员号列表为合法集合（1..players_per_team）；非法输入返回 None（忽略）。"""
+        """Parse a list of player numbers into a valid set (1..players_per_team); invalid input returns None (ignored)."""
         try:
             items = list(values)
         except TypeError:
@@ -616,10 +616,10 @@ class RefereeSim:
         return out
 
     def _penalty_slots(self, penalized: set) -> list:
-        """11 槽位 penalty 值：1..players_per_team 视罚下集合，未用槽位恒 SUBSTITUTE。
+        """Penalty values for the 11 slots: 1..players_per_team depend on the penalized set; unused slots are always SUBSTITUTE.
 
-        未用槽位必须非 NONE：brain 侧 liveCount/gcAliveCount 遍历全部
-        HL_MAX_NUM_PLAYERS 槽位统计 PENALTY_NONE，填充后才能得到期望人数。
+        Unused slots must not be NONE: brain's liveCount/gcAliveCount iterate over all
+        HL_MAX_NUM_PLAYERS slots counting PENALTY_NONE; only after filling is the expected player count obtained.
         """
         slots = []
         for i in range(HL_MAX_NUM_PLAYERS):
@@ -631,9 +631,9 @@ class RefereeSim:
                 slots.append(PENALTY_NONE)
         return slots
 
-    # -- 数据包构造 --------------------------------------------------------
+    # -- Packet construction --------------------------------------------------------
     def build_packet(self) -> bytes:
-        """按当前状态构造 688 字节 HL v12 数据包。"""
+        """Build a 688-byte HL v12 packet from the current state."""
         with self._lock:
             data = HlRoboCupGameControlData()
             ctypes.memset(ctypes.byref(data), 0, ctypes.sizeof(data))
@@ -678,12 +678,12 @@ class RefereeSim:
 
             return bytes(data)
 
-    # -- 内部：比赛时钟 ----------------------------------------------------
+    # -- Internal: match clock ----------------------------------------------------
     def _advance_clock(self, now: float) -> None:
-        """比赛时钟：仅 PLAYING（且启用发送）期间按真实时间递减；归零判半场结束。
+        """Match clock: counts down in real time only during PLAYING (with sending enabled); reaching zero ends the half.
 
-        与自动时间线解耦——无论 auto 开关如何，只要处于 PLAYING 就走时。
-        调用方须持有锁。
+        Decoupled from the automatic timeline -- regardless of the auto switch, the clock runs whenever in PLAYING.
+        The caller must hold the lock.
         """
         dt = now - self._clock_last
         self._clock_last = now
@@ -697,18 +697,18 @@ class RefereeSim:
         self._clock_acc -= whole
         self.secs_remaining = max(0, self.secs_remaining - whole)
         if self.secs_remaining == 0:
-            # 时间到：半场结束，停止自动时间线等待操作员复位
+            # Time is up: the half ends; stop the automatic timeline and wait for the operator to reset
             self.state = STATE_FINISHED
             self.auto = False
 
-    # -- 内部：自动时间线 --------------------------------------------------
+    # -- Internal: automatic timeline --------------------------------------------------
     def _advance_auto(self, now: float) -> None:
-        """推进自动时间线（仅状态循环，不再改写比赛时钟）；调用方须持有锁。"""
+        """Advance the automatic timeline (state cycle only; no longer rewrites the match clock); the caller must hold the lock."""
         while True:
             idx = self._phase_index % len(TIMELINE)
             _state, dur, _name = TIMELINE[idx]
             if _state == STATE_READY and self._gr_wait_ready:
-                # 进球重开的 READY 里程碑同样受就位闸门约束（auto 路径不能盲推进）
+                # The goal-restart READY milestone is also subject to the in-position gate (the auto path must not advance blindly)
                 if not self._goal_gate_open(now):
                     return
                 self._gr_wait_ready = False
@@ -722,7 +722,7 @@ class RefereeSim:
             self._phase_start += dur
             self.state = TIMELINE[self._phase_index][0]
 
-    # -- 内部：发送线程 ----------------------------------------------------
+    # -- Internal: send thread ----------------------------------------------------
     def _run(self) -> None:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -752,7 +752,7 @@ class RefereeSim:
             else:
                 next_send = time.monotonic()
 
-    # -- 快照 --------------------------------------------------------------
+    # -- Snapshot --------------------------------------------------------------
     def snapshot(self) -> dict:
         with self._lock:
             now = time.monotonic()
@@ -772,7 +772,7 @@ class RefereeSim:
                                        and not self._fk_kicker_ready),
                 "kicker_ready": self._fk_kicker_ready,
                 "goal_restart_stage": self._gr_stage,
-                # 进球重开就位闸门（P0：手动放行）
+                # Goal restart in-position gate (P0: manual release)
                 "wait_goal_ready": self.wait_goal_ready,
                 "goal_ready_waiting": self._gr_wait_ready,
                 "goal_ready": self._gr_ready,

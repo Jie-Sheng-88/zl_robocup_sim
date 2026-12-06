@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""将 URDF 重排为紧凑的「连杆→关节→下一连杆」格式（见 description/URDF_SPEC.md）。
+"""Reformat a URDF into the compact "link -> joint -> next link" format (see description/URDF_SPEC.md).
 
-规则：
-1. 顶层元素按 DFS 前序遍历：先输出连杆，再依次输出以它为 parent 的关节（按原文件顺序），
-   每个关节后面紧跟其 child 连杆并递归。关节的先后顺序与原文件完全一致（基座→各链条）。
-2. 删除全部注释（包括被注释掉的旧 visual/collision 块、导出器头部注释）；
-   四足模型的 `{left|right}_{front|rear}_hip_roll` 关节前保留一条分节导航注释。
-3. 子元素紧凑排版：2 空格缩进，无子元素的标签自闭合，单行书写；
-   geometry / material 与其唯一子元素同行。
-4. 数值规范化：删除 -0 / 无意义尾随零；E-3 / E-6 等科学计数法按小数点移位精确转为
-   普通小数（极端量级的科学计数法保留）。数值与原始文件完全相等（浮点级）。
-5. 属性顺序规范化：origin 为 xyz 在前 rpy 在后，其余按 URDF_SPEC.md 顺序。
+Rules:
+1. Top-level elements are traversed in DFS pre-order: output a link first, then each joint whose parent it is (in original file order),
+   each joint immediately followed by its child link, recursively. Joint order is exactly the same as in the original file (base -> each chain).
+2. Remove all comments (including commented-out old visual/collision blocks and exporter header comments);
+   for quadruped models one section navigation comment is kept before each `{left|right}_{front|rear}_hip_roll` joint.
+3. Compact child element layout: 2-space indent, self-closing tags without children, written on a single line;
+   geometry / material on the same line as their single child element.
+4. Number normalization: remove -0 / meaningless trailing zeros; scientific notation such as E-3 / E-6 is converted exactly to
+   plain decimals by shifting the decimal point (scientific notation of extreme magnitudes is kept). Values are exactly equal to the original file (at floating-point level).
+5. Attribute order normalization: for origin, xyz comes before rpy; others follow the order in URDF_SPEC.md.
 
-用法：
+Usage:
     python3 urdf_reformat.py [file.urdf ...]
-不带参数时处理 description/ 下已登记的模型 URDF。写回前自动做语义等价校验
-（见 urdf_verify.py），校验不通过则不写回。
+Without arguments, processes the model URDFs registered under description/. A semantic equivalence check is done automatically before writing back
+(see urdf_verify.py); nothing is written back if the check fails.
 """
 import os
 import re
@@ -25,7 +25,7 @@ from xml.sax.saxutils import quoteattr
 
 from urdf_verify import compare_roots
 
-# 已登记的模型 URDF（相对本脚本目录）
+# Registered model URDFs (relative to this script's directory)
 KNOWN = [
     "../Z01_edm/urdf/Z01_edm.urdf",
     "../Z01_edm_add_head/urdf/Z01_edm_add_head.urdf",
@@ -34,14 +34,14 @@ KNOWN = [
     "../D015_poc/urdf/D015_poc_align.urdf",
 ]
 
-# 需要数值规范化的属性
+# Attributes that need number normalization
 NUMERIC_ATTRS = {
     "xyz", "rpy", "rgba", "size", "radius", "length", "scale", "value",
     "lower", "upper", "effort", "velocity", "damping", "friction",
     "ixx", "ixy", "ixz", "iyy", "iyz", "izz",
 }
 
-# 各标签的属性规范顺序（未列出的属性保持原相对顺序跟在后面）
+# Canonical attribute order for each tag (unlisted attributes keep their original relative order and follow after)
 ATTR_ORDER = {
     "robot":     ["name", "{http://www.ros.org/wiki/xacro}xacro"],
     "link":      ["name"],
@@ -62,7 +62,7 @@ ATTR_ORDER = {
     "color":     ["rgba"],
 }
 
-# 各容器的子元素规范顺序
+# Canonical child element order for each container
 CHILD_ORDER = {
     "joint":    ["origin", "parent", "child", "axis", "dynamics", "limit"],
     "link":     ["inertial", "visual", "collision"],
@@ -72,7 +72,7 @@ CHILD_ORDER = {
     "material": ["color", "texture"],
 }
 
-# 只有一个子元素且无文本的容器，与子元素同行书写
+# Containers with exactly one child element and no text are written on the same line as the child
 INLINE = {"geometry", "material"}
 
 NUM_RE = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:[eE]([+-]?\d+))?$")
@@ -80,7 +80,7 @@ NS_RE = re.compile(r"^\{([^}]*)\}(.+)$")
 
 
 def shift_point(mant: str, exp: int) -> str:
-    """将 mant × 10^exp 精确转为普通十进制字符串（仅靠小数点移位）。"""
+    """Convert mant × 10^exp exactly into a plain decimal string (only by shifting the decimal point)."""
     neg = mant.startswith("-")
     if neg:
         mant = mant[1:]
@@ -110,10 +110,10 @@ def norm_num(tok: str) -> str:
     if exp != 0 and -6 <= exp <= 4:
         return shift_point(mant, exp)
     if exp != 0:
-        return tok  # 极端量级的科学计数法，原样保留
+        return tok  # scientific notation of extreme magnitude, kept as is
     if float(tok) == 0:
         return "0"
-    if "." in tok:  # 仅删除无意义尾随零
+    if "." in tok:  # only remove meaningless trailing zeros
         i, d = tok.split(".")
         d = d.rstrip("0")
         return f"{i}.{d}" if d else i
@@ -131,7 +131,7 @@ def sort_children(elem):
     if not order:
         return
     rank = {t: i for i, t in enumerate(order)}
-    # 注意：lxml 迭代可能返回不同的代理对象，须先物化，保证 id() 稳定
+    # Note: lxml iteration may return different proxy objects, so materialize first to keep id() stable
     children = list(elem)
     pos = {id(c): i for i, c in enumerate(children)}
     children.sort(key=lambda c: rank.get(c.tag, 1000 + pos[id(c)]))
@@ -146,7 +146,7 @@ def fmt_attrs(elem):
     parts = []
     for k, v in attrs:
         m = NS_RE.match(k)
-        if m:  # 命名空间声明，还原为 xmlns: 前缀
+        if m:  # namespace declaration, restore it to an xmlns: prefix
             parts.append(f"xmlns:{m.group(2)}={quoteattr(m.group(1))}")
         else:
             parts.append(f"{k}={quoteattr(norm_value(elem.tag, k, v))}")
@@ -171,7 +171,7 @@ def serialize(elem, level, out):
 
 
 def reorder_top(robot):
-    """返回重排后的顶层元素列表：materials、mujoco，然后 DFS 连杆-关节-连杆。"""
+    """Return the reordered list of top-level elements: materials, mujoco, then DFS link-joint-link."""
     materials = [c for c in robot if c.tag == "material"]
     mujoco = [c for c in robot if c.tag == "mujoco"]
     links = {c.get("name"): c for c in robot if c.tag == "link"}
@@ -202,17 +202,17 @@ def reorder_top(robot):
 
     for r in roots:
         dfs(r)
-    for l in links.values():  # 兜底：未被引用的连杆
+    for l in links.values():  # fallback: unreferenced links
         if l.get("name") not in visited:
             ordered.append(l)
-    for j in joints:  # 兜底：未被引用的关节
+    for j in joints:  # fallback: unreferenced joints
         if j.get("name") not in emitted_joints:
             ordered.append(j)
     return materials + mujoco + ordered
 
 
 def format_text(robot) -> str:
-    """把 <robot> 根元素格式化为规范文本。"""
+    """Format the <robot> root element as canonical text."""
     out = ['<?xml version="1.0" encoding="utf-8"?>']
     out.append(f"<robot{fmt_attrs(robot)}>")
     blocks = reorder_top(robot)

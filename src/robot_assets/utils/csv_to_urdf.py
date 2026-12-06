@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""CSV → URDF：从关节/连杆 CSV 重建 URDF（read_urdf.py 的反向工具）。
+"""CSV -> URDF: rebuild a URDF from joint/link CSVs (the reverse tool of read_urdf.py).
 
-兼容新旧两种 CSV schema：
-- 新 schema：origin_xyz_x/y/z 三列
-- 旧 schema：origin_xyz 单列（含尾部空列、数值前后空格、科学计数法）
+Compatible with both the new and old CSV schemas:
+- new schema: three columns origin_xyz_x/y/z
+- old schema: a single origin_xyz column (with trailing empty columns, spaces around values, scientific notation)
 
-重建内容：连杆 <inertial>（质心/质量/惯性全矩阵）与关节（origin/parent/child/axis/
-limit/dynamics）。CSV 不含 visual/collision/mujoco 信息，重建 URDF 无这些段。
-顶层按 连杆→关节→下一连杆 的 DFS 顺序排列（URDF_SPEC §5）。
+Rebuilt content: link <inertial> (CoM/mass/full inertia matrix) and joints (origin/parent/child/axis/
+limit/dynamics). The CSVs contain no visual/collision/mujoco info, so the rebuilt URDF has none of those sections.
+Top level is ordered in link -> joint -> next link DFS order (URDF_SPEC §5).
 
-用法：
-    python3 csv_to_urdf.py <joints.csv> <links.csv> -o <输出.urdf> [--robot-name NAME]
+Usage:
+    python3 csv_to_urdf.py <joints.csv> <links.csv> -o <output.urdf> [--robot-name NAME]
 """
 import argparse
 import csv
@@ -18,19 +18,19 @@ import os
 
 
 def fnum(s):
-    """CSV 单元格 → float（strip 空格、科学计数法容错，空/非法 → 0.0）。"""
+    """CSV cell -> float (strip spaces, tolerate scientific notation; empty/invalid -> 0.0)."""
     s = (s or "").strip()
     if not s:
         return 0.0
     try:
         return float(s)
     except ValueError:
-        # 分号分隔的多值单元格（如多 mesh）取第一个分量
+        # Semicolon-separated multi-value cells (e.g. multiple meshes) take the first component
         return float(s.split(";")[0].strip())
 
 
 def fmt(v):
-    """float → 规整化字符串（-0 归一为 0，去掉无意义 .0）。"""
+    """float -> normalized string (-0 normalized to 0, meaningless .0 removed)."""
     if v == 0:
         return "0"
     s = repr(v)
@@ -40,7 +40,7 @@ def fmt(v):
 
 
 def vec3(row, key, prefix):
-    """读三分量：新 schema 用 prefix_x/y/z 三列，旧 schema 用 key 单列。"""
+    """Read three components: the new schema uses the three columns prefix_x/y/z, the old schema the single column key."""
     new_cols = [f"{prefix}_{s}" for s in ("x", "y", "z")]
     if all(c in row for c in new_cols):
         return [fnum(row[c]) for c in new_cols]
@@ -107,7 +107,7 @@ def build_urdf(joints_csv, links_csv, robot_name):
         lines.append("  </joint>")
         return "\n".join(lines)
 
-    # DFS 重排：连杆 → 关节 → 下一连杆
+    # DFS reorder: link -> joint -> next link
     link_by_name = {r.get("name", "").strip(): r for r in links}
     parent_joints = {}
     for j in joints:
@@ -134,9 +134,9 @@ def build_urdf(joints_csv, links_csv, robot_name):
 
     for r in roots:
         dfs(r)
-    for n in link_names:          # 兜底：未被引用的连杆
+    for n in link_names:          # fallback: unreferenced links
         dfs(n)
-    for j in joints:              # 兜底：未被引用的关节
+    for j in joints:              # fallback: unreferenced joints
         if j.get("name", "").strip() not in emitted_joints:
             out.append(joint_block(j))
     out.append("</robot>")

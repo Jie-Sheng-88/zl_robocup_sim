@@ -1,16 +1,16 @@
 #pragma once
 
-// RobotRosChannel 是多机器人仿真（sim_z01_std_robocup）里"一台机器人"的 ROS 通道：
-// 每个实例就是一个 rclcpp::Node（话题前缀由 SimRosNodeOptions::topic_prefix 指定），
-// 把 SimRosNodeBase 的受保护能力以明确接口暴露给不继承 Node 的物理层。
+// RobotRosChannel is the ROS channel of "one robot" in the multi-robot simulation (sim_z01_std_robocup):
+// each instance is an rclcpp::Node (topic prefix given by SimRosNodeOptions::topic_prefix),
+// exposing SimRosNodeBase's protected capabilities through an explicit interface to the physics layer, which does not inherit from Node.
 //
-// 线程约定：
+// Threading convention:
 //   - ConsumeLatestCommand / PublishJointStateFrame / PublishImuFrame /
-//     PublishCameraFrame / UpdateCameraInfo 只允许物理线程调用；
-//   - 订阅回调与 DriverStatus 定时器由 executor 线程驱动，它们只做入队（spsc_queue）。
+//     PublishCameraFrame / UpdateCameraInfo may only be called from the physics thread;
+//   - subscription callbacks and the DriverStatus timer are driven by the executor thread; they only enqueue (spsc_queue).
 //
-// 关节状态的填充复用 sim_common/SimStateFill.hpp 的自由函数，与单机器人仿真
-// （SimNodeBase）共用同一份语义。
+// Joint state filling reuses the free functions of sim_common/SimStateFill.hpp, sharing the same semantics with the single-robot simulation
+// (SimNodeBase).
 
 #include <cstdint>
 #include <string>
@@ -32,8 +32,8 @@ class RobotRosChannel : public SimRosNodeBase {
                   const rclcpp::NodeOptions& node_options = rclcpp::NodeOptions())
       : SimRosNodeBase(opts, node_options) {}
 
-  // 物理线程：排空命令队列并只保留最新一帧（缓存语义见 TryTakeLatestCommand）。
-  // time 取仿真时间（d->time），供 errors.command_delay_ms 的延迟线索引。
+  // Physics thread: drain the command queue and keep only the latest frame (for cache semantics see TryTakeLatestCommand).
+  // time is the sim time (d->time), used to index the errors.command_delay_ms delay line.
   void ConsumeLatestCommand(double time) {
     robot_interfaces::msg::JointCommands msg;
     if (TryTakeLatestCommand(msg)) {
@@ -41,7 +41,7 @@ class RobotRosChannel : public SimRosNodeBase {
     }
   }
 
-  // 物理线程：写入并发布一帧 JointStates（调用前需先填好 q/dq/tau）。
+  // Physics thread: write and publish one JointStates frame (q/dq/tau must be filled in before calling).
   void PublishJointStateFrame(const Eigen::VectorXd& q, const Eigen::VectorXd& dq,
                               const Eigen::VectorXd& tau) {
     FillJointStatesMessage(sim_joint_commands_, joint_states_layout_,
@@ -50,29 +50,29 @@ class RobotRosChannel : public SimRosNodeBase {
     PublishJointStates();
   }
 
-  // 物理线程：写入并发布一帧 IMU（NavAll）。
+  // Physics thread: write and publish one IMU (NavAll) frame.
   void PublishImuFrame(const Eigen::VectorXd& q, const Eigen::VectorXd& dq,
                        const Eigen::Vector3d& acc) {
     FillImuMessage(q, dq, acc, imu_data_);
     PublishImu();
   }
 
-  // 物理线程：用模型相机参数准备 CameraInfo（只需在模型加载后调用一次）。
+  // Physics thread: prepare CameraInfo from the model camera parameters (only needs to be called once after model load).
   void UpdateCameraInfo(const mjModel& model, int cam_id) {
     FillCameraInfoMessage(model, cam_id, camera_frame_id_, camera_info_msg_);
     camera_info_ready_ = true;
   }
 
-  // 物理线程：发布一帧深度/RGB 图像（含 camera_info）。
-  // stamp_sec = 帧内容时刻（system clock 秒）；<= 0 时用发布时刻。
+  // Physics thread: publish one depth/RGB image frame (including camera_info).
+  // stamp_sec = frame content time (system clock seconds); the publish time is used when <= 0.
   void PublishCameraFrame(const std::vector<unsigned char>& rgb,
                           const std::vector<float>& depth, int width, int height,
                           double stamp_sec = 0.0) {
     PublishImages(rgb, depth, width, height, stamp_sec);
   }
 
-  // 物理线程：把命令缓存清回初始状态（position/velocity/effort/kp/kd = 0、
-  // enable = false），即"关节力矩回到初始设置值"。用于 /reload_*。
+  // Physics thread: reset the command cache to its initial state (position/velocity/effort/kp/kd = 0,
+  // enable = false), i.e. "joint torques return to their initial settings". Used for /reload_*.
   void ClearCommands() {
     for (auto& command : sim_joint_commands_) {
       command = SimJointCommand{};

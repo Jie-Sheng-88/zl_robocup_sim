@@ -1,48 +1,48 @@
-# 机器人系统状态。
-# robot_state 是系统状态唯一权威，发布该消息供其他模块做准入判断。
+# Robot system state.
+# robot_state is the single authority on system state and publishes this message for other modules' admission checks.
 
-# 节点启动中，参数和接口尚未完全初始化。
+# Node starting; parameters and interfaces not fully initialized yet.
 uint8 STATE_BOOTING=0
-# 初始化阶段，加载配置、模型或驱动状态。
+# Initialization phase: loading configuration, models or driver state.
 uint8 STATE_INIT=1
-# 空闲状态，不输出运动命令。
+# Idle state; no motion commands are output.
 uint8 STATE_IDLE=2
-# 准备执行中：正在执行一次性的起身/准备动作插值，完成后进入 READY。
+# Preparing: running the one-shot stand-up/prepare interpolation; enters READY when done.
 uint8 STATE_DO_READY=3
-# 准备完成，可以接受高层控制意图。
+# Ready; high-level control intents can be accepted.
 uint8 STATE_READY=4
-# RL 模型已准备但尚未输出控制。
+# RL model prepared but not outputting control yet.
 uint8 STATE_RL_STANDBY=5
-# RL 控制运行中。
+# RL control running.
 uint8 STATE_RL_ACTIVE=6
-# 规则控制器已准备但尚未输出控制。
+# Rule controller prepared but not outputting control yet.
 uint8 STATE_RULE_STANDBY=7
-# 规则控制运行中。
+# Rule control running.
 uint8 STATE_RULE_ACTIVE=8
-# 模式、动作或控制源切换过渡中。
+# Transitioning between modes, actions or control sources.
 uint8 STATE_TRANSITIONING=9
-# 故障状态，等待确认或恢复流程。
+# Fault state; waiting for acknowledgement or recovery procedure.
 uint8 STATE_FAULT=10
-# 阻尼状态，允许发布受控阻尼命令，但不进入模型推理。
+# Damping state; controlled damping commands may be published, but model inference is not entered.
 uint8 STATE_DAMP=11
-# 关闭或下电流程。
+# Shutdown or power-off procedure.
 uint8 STATE_SHUTDOWN=12
 
-# 标准消息头；stamp 为状态生成时间。
+# Standard header; stamp is the status generation time.
 std_msgs/Header header
 
-# 当前系统状态，取值为 STATE_* 常量。
+# Current system state, one of the STATE_* constants.
 uint8 state
-# 当前状态名称，便于日志和外部 API 展示。
+# Current state name, for logs and external API display.
 string state_name
-# 当前活动模式，例如 idle、rl、rule。
+# Current active mode, e.g. idle, rl, rule.
 string active_mode
-# 当前获得控制权的来源，例如 teleop、api、rl_manager。
+# Source currently holding control, e.g. teleop, api, rl_manager.
 string active_control_source
-# 当前活动 RL 模型名称；非 RL 模式可为空。
+# Name of the current active RL model; may be empty in non-RL modes.
 string active_rl_model
 
-# 当前是否处于故障状态。
+# Whether the system is currently in a fault state.
 bool fault_active
-# 当前主要故障原因；无故障时可为空。
+# Current main fault reason; may be empty when there is no fault.
 string fault_reason
