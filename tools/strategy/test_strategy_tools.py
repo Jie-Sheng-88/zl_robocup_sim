@@ -162,8 +162,9 @@ class GcReceiverTests(unittest.TestCase):
 
 class OrbitGeometryTests(unittest.TestCase):
     def setUp(self):
-        import orbit_scenario
-        self.o = orbit_scenario
+        import scenario
+        self.o = scenario
+        self.S = scenario.load_scenarios(HERE / "scenarios" / "goal_side_orbit.yaml")["scenarios"]
 
     def test_frames(self):
         o = self.o
@@ -177,20 +178,20 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def test_goal_side_right(self):
         o = self.o
-        sc = o.SCENARIOS["goal-side-right"]
+        sc = self.S["goal-side-right"]
         ball, pose, phi0 = o.start_pose(sc)
         target = o.behind_angle(ball)
         self.assertAlmostEqual(o.kick_dir(ball), 0.32175, places=4)
         self.assertEqual(o.shorter_dir(phi0, target), -1)   # the old rule goes CW, the expectation is CCW
-        self.assertEqual(sc["expect"], 1)
+        self.assertEqual(sc["check"]["expect"], 1)
         self.assertAlmostEqual(math.hypot(pose[0] - 1.0, pose[1] + 2.0), 0.92)
         self.assertAlmostEqual(o.wrap(pose[2] - phi0 - math.pi), 0.0)  # facing the ball
 
     def test_mirror_and_behind(self):
         o = self.o
-        ball, _, phi0 = o.start_pose(o.SCENARIOS["goal-side-left"])
+        ball, _, phi0 = o.start_pose(self.S["goal-side-left"])
         self.assertEqual(o.shorter_dir(phi0, o.behind_angle(ball)), 1)
-        ball, _, phi0 = o.start_pose(o.SCENARIOS["behind-ball"])
+        ball, _, phi0 = o.start_pose(self.S["behind-ball"])
         self.assertAlmostEqual(abs(o.wrap(phi0 - o.behind_angle(ball))), 0.7)
         self.assertEqual(o.shorter_dir(phi0, o.behind_angle(ball)), -1)
 
@@ -204,7 +205,7 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def test_analyse_and_wobble(self):
         o = self.o
-        sc = o.SCENARIOS["goal-side-right"]
+        sc = self.S["goal-side-right"]
         _, _, phi0 = o.start_pose(sc)
         rows = []
         for i in range(40):  # CCW round to the spot behind the ball
@@ -222,13 +223,13 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def _rows(self, name, phis, dec="adjust"):
         o = self.o
-        ball = o.SCENARIOS[name]["ball"]
+        ball = self.S[name]["ball"]
         return [dict(t=i / 10, robot=[ball[0] + 0.8 * math.cos(p), ball[1] + 0.8 * math.sin(p), 0.0],
                      ball=list(ball), dec=dec) for i, p in enumerate(phis)]
 
     def test_stationary_is_never_pass(self):
         o = self.o
-        for name, sc in o.SCENARIOS.items():
+        for name, sc in self.S.items():
             _, _, phi0 = o.start_pose(sc)
             for end in ("timeout", "decision:kick"):
                 r = o.analyse(sc, self._rows(name, [phi0] * 50), [], end)
@@ -236,7 +237,7 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def test_never_arriving_goal_side_fails(self):
         o = self.o
-        sc = o.SCENARIOS["goal-side-right"]
+        sc = self.S["goal-side-right"]
         _, _, phi0 = o.start_pose(sc)
         rows = self._rows("goal-side-right", [phi0 + 0.02 * i for i in range(60)])   # CCW but stops half way
         r = o.analyse(sc, rows, [], "timeout")
@@ -248,7 +249,7 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def test_goal_side_left(self):
         o = self.o
-        sc = o.SCENARIOS["goal-side-left"]
+        sc = self.S["goal-side-left"]
         _, _, phi0 = o.start_pose(sc)
         cw = self._rows("goal-side-left", [phi0 - 0.09 * i for i in range(40)])
         r = o.analyse(sc, cw, [], "behind")
@@ -258,7 +259,7 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def test_behind_ball_kick_before_moving_is_inconclusive(self):
         o = self.o
-        sc = o.SCENARIOS["behind-ball"]
+        sc = self.S["behind-ball"]
         _, _, phi0 = o.start_pose(sc)
         r = o.analyse(sc, self._rows("behind-ball", [phi0] * 5, "auto_visual_kick"), [], "decision:auto_visual_kick")
         self.assertEqual(r["result"], "INCONCLUSIVE")
@@ -269,7 +270,7 @@ class OrbitGeometryTests(unittest.TestCase):
 
     def test_team_a_start_converts_to_world(self):
         o = self.o
-        sc = o.SCENARIOS["goal-side-right"]
+        sc = self.S["goal-side-right"]
         ball, pose, phi0 = o.start_pose(sc)
         bw = o.world_to_own(True, ball[0], ball[1], 0.0)
         rw = o.own_to_world(True, *pose)
@@ -279,6 +280,245 @@ class OrbitGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(rw[1], -pose[1])
         # facing the ball in the world too
         self.assertAlmostEqual(o.wrap(rw[2] - math.atan2(bw[1] - rw[1], bw[0] - rw[0])), 0.0)
+
+
+class ScenarioFileTests(unittest.TestCase):
+    def setUp(self):
+        import scenario
+        self.s = scenario
+
+    def _doc(self, **sc):
+        base = dict(ball=[1.0, -2.0], robot={"r": 0.9, "phi": 0.2}, check={"type": "watch"})
+        base.update(sc)
+        return {"robots_needed": ["robot_05"], "scenarios": {"s": base}}
+
+    def _err(self, doc, text):
+        with self.assertRaises(self.s.ScenarioError) as cm:
+            self.s.parse_scenarios(doc)
+        self.assertIn(text, str(cm.exception))
+
+    def test_shipped_files_load(self):
+        for f in ("goal_side_orbit.yaml", "example_decisions.yaml"):
+            doc = self.s.load_scenarios(HERE / "scenarios" / f)
+            self.assertTrue(doc["description"])
+        orbit = self.s.load_scenarios(HERE / "scenarios" / "goal_side_orbit.yaml")["scenarios"]
+        self.assertEqual(list(orbit), ["goal-side-right", "goal-side-left", "behind-ball"])
+        self.assertEqual([s["check"]["expect"] for s in orbit.values()], [1, -1, "short"])
+        self.assertEqual(orbit["goal-side-right"]["pose"], {"r": 0.92, "phi": 0.2})
+        self.assertEqual(orbit["behind-ball"]["pose"], {"phi_off": 0.7, "r": 0.6})
+        self.assertEqual(orbit["goal-side-left"]["view"], {"distance": 4.5, "elevation": -65.0, "center": "ball"})
+
+    def test_defaults_and_overrides(self):
+        doc = self._doc(timeout=7)
+        doc["defaults"] = {"robot": "robot_05", "timeout": 20, "view": {"distance": 3, "azimuth_own": 90}}
+        sc = self.s.parse_scenarios(doc)["scenarios"]["s"]
+        self.assertEqual((sc["robot"], sc["timeout"], sc["kick_off"]), ("robot_05", 7.0, "own"))
+        self.assertEqual(sc["view"], {"distance": 3.0, "elevation": -65.0, "azimuth_own": 90.0})
+
+    def test_errors_are_clear(self):
+        self._err({"robots_needed": ["robot_05"]}, "missing `scenarios`")
+        self._err(self._doc(ball=[1.0]), "scenario 's'.ball: expected [x, y]")
+        self._err(self._doc(bal=[1, 2]), "unknown field(s) ['bal']")
+        self._err(self._doc(robot={"r": 1.0}), "match no pose form")
+        self._err(self._doc(check={"type": "foo"}), "'foo' is not one of")
+        self._err(self._doc(check={"type": "orbit"}), "needs `expect`")
+        self._err(self._doc(check={"type": "orbit", "expect": 2}), "is not +1, -1 or short")
+        self._err(self._doc(check={"type": "decisions"}), "needs must_see and/or must_not_see")
+        self._err(self._doc(check={"type": "decisions", "must_see": ["kick"], "end": ["kick"]}),
+                  "unknown field(s) ['end']")
+        self._err(self._doc(gc={"kick_off": "us"}), "is not own or opponent")
+        self._err(self._doc(view={"center": "ball", "lookat": [0, 0]}), "not both")
+        self._err(self._doc(others=[{"robot": "robot_02", "x": 1, "y": 1}]), "not in robots_needed")
+        self._err(self._doc(others=[{"robot": "robot_05", "x": 1, "y": 1}]), "lists the main robot")
+        self._err(self._doc(others=[{"robot": "bob", "x": 1, "y": 1}]), "robot_01 .. robot_06")
+        doc = self._doc()
+        del doc["scenarios"]["s"]["check"]
+        self._err(doc, "missing `check`")
+
+    def test_bad_file_names_the_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.yaml"
+            f.write_text("robots_needed: [robot_05]\nscenarios:\n  a: {ball: [0, 0]}\n")
+            with self.assertRaises(self.s.ScenarioError) as cm:
+                self.s.load_scenarios(f)
+            self.assertIn(str(f), str(cm.exception))
+            self.assertIn("missing `robot`", str(cm.exception))
+            f.write_text("a: [")
+            with self.assertRaises(self.s.ScenarioError):
+                self.s.load_scenarios(f)
+
+    def test_pose_forms(self):
+        s = self.s
+        n = s.parse_scenarios(self._doc(ball=[0.0, 0.0], robot={"x": -1.5, "y": 0.5, "th": 0.1}))["scenarios"]["s"]
+        ball, pose, phi = s.start_pose(n)
+        self.assertEqual(pose[:2], (-1.5, 0.5))
+        self.assertAlmostEqual(pose[2], 0.1)
+        self.assertAlmostEqual(phi, math.atan2(0.5, -1.5))
+        n = s.parse_scenarios(self._doc(ball=[1.0, -2.0], robot={"phi_off": 0.7, "r": 0.6}))["scenarios"]["s"]
+        ball, pose, phi = s.start_pose(n)
+        self.assertAlmostEqual(abs(s.wrap(phi - s.behind_angle(ball))), 0.7)
+        self.assertAlmostEqual(math.hypot(pose[0] - 1.0, pose[1] + 2.0), 0.6)
+
+    def test_others_use_their_own_team_frame(self):
+        s = self.s
+        doc = self._doc(others=[{"robot": "robot_02", "x": 2.0, "y": -1.0, "th": 3.0},
+                                {"robot": "robot_06", "x": 2.0, "y": -1.0, "th": 3.0}])
+        doc["robots_needed"] = ["robot_05", "robot_02", "robot_06"]
+        a, b = s.parse_scenarios(doc)["scenarios"]["s"]["others"]
+        self.assertEqual(s.other_world_pose(b), (2.0, -1.0, s.wrap(3.0)))       # team B: world = own
+        x, y, th = s.other_world_pose(a)                                         # team A: rotated by 180 deg
+        self.assertEqual((x, y), (-2.0, 1.0))
+        self.assertAlmostEqual(th, s.wrap(3.0 + math.pi))
+
+    def test_view_command(self):
+        s = self.s
+        sc = s.parse_scenarios(self._doc(view={"center": "ball", "azimuth_own": 90}))["scenarios"]["s"]
+        self.assertEqual(s.view_command(sc), "1.000 -2.000 0.1 4.5 90.0 -65.0")
+        sc = s.parse_scenarios(self._doc(view={"lookat": [3, 1], "distance": 8}))["scenarios"]["s"]
+        sc["robot"] = "robot_02"      # team A: lookat is converted to the world, the camera turns round
+        self.assertEqual(s.view_command(sc), "-3.000 -1.000 0.1 8.0 180.0 -65.0")
+
+
+class DecisionsCheckTests(unittest.TestCase):
+    def setUp(self):
+        import scenario
+        self.s = scenario
+        self.sc = scenario.parse_scenarios({
+            "robots_needed": ["robot_05"],
+            "scenarios": {"k": dict(ball=[0, 0], robot={"x": -1.5, "y": 0, "th": 0}, check=dict(
+                type="decisions", must_see=["kick"], must_not_see=["kickoff_walk"], end_on=["kick"], min_time=1))}
+        })["scenarios"]["k"]
+
+    def _rows(self, decs, ball_x=0.0):
+        return [dict(t=i / 10, robot=[-1.5 + 0.1 * i, 0.0, 0.0], ball=[ball_x, 0.0], dec=d) for i, d in enumerate(decs)]
+
+    def test_pass(self):
+        r = self.s.analyse_run(self.sc, self._rows(["walk", "walk", "kick"], 0.4), [], "decision:kick")
+        self.assertEqual((r["result"], r["passed"], r["note"]), ("PASS", True, ""))
+        self.assertEqual(r["decisions"], {"walk": 2, "kick": 1})
+        self.assertAlmostEqual(r["ball_moved"], 0.4)
+        self.assertAlmostEqual(r["path_len"], 0.2)
+
+    def test_missing_must_see_fails(self):
+        r = self.s.analyse_run(self.sc, self._rows(["walk", "walk"]), [], "timeout")
+        self.assertEqual(r["result"], "FAIL")
+        self.assertEqual(r["missing"], ["kick"])
+        self.assertIn("never saw kick", r["note"])
+
+    def test_forbidden_fails_even_with_must_see(self):
+        r = self.s.analyse_run(self.sc, self._rows(["kickoff_walk", "kick"]), [], "decision:kick")
+        self.assertEqual((r["result"], r["forbidden"]), ("FAIL", ["kickoff_walk"]))
+
+    def test_seen_counts_from_messages_win_over_samples(self):
+        r = self.s.analyse_decisions(self.sc, self._rows(["walk"]), "timeout", {"walk": 30, "kick": 2})
+        self.assertEqual(r["result"], "PASS")
+        self.assertEqual(r["decisions"], {"walk": 30, "kick": 2})
+
+    def test_watch_has_no_verdict(self):
+        sc = dict(self.sc, check={"type": "watch"})
+        r = self.s.analyse_run(sc, self._rows(["a", "b"]), [], "timeout")
+        self.assertEqual((r["result"], r["passed"]), ("WATCH", True))
+        self.assertEqual(r["decisions"], {"a": 1, "b": 1})
+
+    def test_summary_lines(self):
+        r = self.s.analyse_run(self.sc, self._rows(["walk", "kick"]), [], "decision:kick")
+        self.assertIn("decisions walk:1, kick:1", self.s.short_summary(r))
+        self.assertIn("[PASS] k (decisions)", self.s.summary(dict(r, scenario="k")))
+
+
+class BeforeAfterTests(unittest.TestCase):
+    def setUp(self):
+        import before_after
+        self.b = before_after
+
+    def test_workspace_checks(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            ws = root / "brain"
+            ws.mkdir()
+            self.assertIn("install/setup.bash", self.b.ws_problem(ws, root))
+            self.assertIn("-DENABLE_RERUN=OFF", self.b.ws_problem(ws, root))
+            self.assertIsNone(self.b.ws_problem(ws, root, need_built=False))
+            (ws / "install").mkdir()
+            (ws / "install" / "setup.bash").write_text("")
+            self.assertIsNone(self.b.ws_problem(ws, root))
+            self.assertIn("ZL_WORKSPACES", self.b.ws_problem(ws, root / "other"))
+            self.assertEqual(self.b.workspaces_root({"ZL_WORKSPACES": d}), root)
+
+    def test_exe_check(self):
+        self.assertEqual(self.b.exe_problems(["/w/ws/build/brain/brain_node"], "/w/ws"), [])
+        self.assertEqual(self.b.exe_problems(["/w/ws2/build/brain/brain_node"], "/w/ws"), ["/w/ws2/build/brain/brain_node"])
+        self.assertTrue(self.b.exe_problems([], "/w/ws"))
+
+    def test_slug_and_container_path(self):
+        self.assertEqual(self.b.slug("PR #9 (goal-side orbit)"), "PR-9-goal-side-orbit")
+        self.assertEqual(self.b.container_path(self.b.ROOT / "results" / "x", Path("/nowhere")),
+                         "/ws/zl_robocup_sim/results/x")
+        with self.assertRaises(SystemExit):
+            self.b.container_path(Path("/tmp/elsewhere"), Path("/nowhere"))
+
+    def test_summary_table(self):
+        doc = dict(description="What changed.", scenarios={"a": dict(name="a", desc="the a case")})
+        rb = [dict(scenario="a", n=1, result="FAIL", summary="orbit CW"), dict(scenario="a", n=2, result="PASS", summary="x")]
+        ra = [dict(scenario="a", n=1, result="PASS", summary="orbit CCW"),
+              dict(scenario="a", n=2, result="FAIL", error="teleport not verified")]
+        md = self.b.build_summary(doc, "file", dict(label="main", ws="ws_a", commit="abc1 subject"),
+                                  dict(label="PR", ws="ws_b", commit="def2 subject"), rb, ra)
+        self.assertIn("What changed.", md)
+        self.assertIn("| a | 1 | FAIL | PASS | before: orbit CW<br>after: orbit CCW |", md)
+        self.assertIn("| a | 2 | PASS | FAIL (error) |", md)
+        self.assertIn("`abc1 subject`", md)
+        self.assertIn("main: 1/2 graded runs PASS", md)
+        self.assertIn("- `a`: the a case", md)
+
+
+class SideBySideTests(unittest.TestCase):
+    def setUp(self):
+        import side_by_side
+        self.s = side_by_side
+
+    def _c(self, sc, n, order, result="PASS", observed=1):
+        return dict(scenario=sc, n=n, order=order, result=result, observed=observed, path=f"{sc}_{n}.mp4")
+
+    def test_pairs_follow_the_recorded_order(self):
+        left = {(sc, n): self._c(sc, n, o) for o, (sc, n) in enumerate(
+            [("b", 1), ("b", 2), ("a", 1), ("a", 2)])}
+        right = {k: dict(v, result="FAIL") for k, v in left.items()}
+        pairs, missing = self.s.pair_clips(left, right)
+        self.assertEqual([k for k, _, _ in pairs], [("b", 1), ("b", 2), ("a", 1), ("a", 2)])
+        self.assertEqual(missing, [])
+        self.assertEqual(pairs[0][2]["result"], "FAIL")
+
+    def test_unpaired_clips_are_reported_not_paired(self):
+        left = {("a", 1): self._c("a", 1, 0), ("a", 2): self._c("a", 2, 1)}
+        right = {("a", 1): self._c("a", 1, 0), ("c", 1): self._c("c", 1, 1)}
+        pairs, missing = self.s.pair_clips(left, right)
+        self.assertEqual([k for k, _, _ in pairs], [("a", 1)])
+        self.assertEqual(missing, [("a", 2), ("c", 1)])
+
+    def test_labels(self):
+        self.assertEqual(self.s.label_text("main", dict(result="FAIL", observed=-1)), "main - FAIL (CW)")
+        self.assertEqual(self.s.label_text("PR", dict(result="PASS", observed_dir="CCW")), "PR - PASS (CCW)")
+        self.assertEqual(self.s.label_text("PR", dict(result="PASS", check="decisions")), "PR - PASS")
+        self.assertEqual(self.s.title_text(("goal-side-left", 2)), "goal-side-left - run 2")
+
+    def test_padding_ends_both_together(self):
+        pl, pr = self.s.pad_seconds(5.0, 8.5)
+        self.assertEqual((pl, pr), (3.5, 0.0))
+        self.assertEqual(self.s.pad_seconds(4.0, 4.0), (0.0, 0.0))
+
+    def test_load_clips_needs_the_mp4(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "x__a__1.json").write_text(json.dumps(dict(scenario="a", n=1, result="PASS")))
+            (d / "x__a__2.json").write_text(json.dumps(dict(scenario="a", n=2, result="PASS")))
+            (d / "x__a__1.mp4").write_bytes(b"")
+            (d / "junk.json").write_text("{")
+            self.assertEqual(list(self.s.load_clips(d)), [("a", 1)])
 
 
 if __name__ == "__main__":

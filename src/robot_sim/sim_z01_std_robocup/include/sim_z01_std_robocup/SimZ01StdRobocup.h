@@ -14,6 +14,7 @@
 #include <geometry_msgs/msg/vector3.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/empty.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
 #include "mj_sim/MujocoSimBase.h"
@@ -110,6 +111,9 @@ class SimZ01StdRobocup : public MujocoSimBase {
   // /sim/set_robot_pose_0N (Pose2D, world frame) moves that robot's base there, standing (like /reset_*).
   std::vector<rclcpp::Subscription<geometry_msgs::msg::Pose2D>::SharedPtr> set_robot_pose_subs_;
   rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr set_ball_twist_sub_;
+  // /sim/record ("start <path>.mp4" | "stop") and /sim/view (camera): forwarded to the viewer's render thread.
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr record_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr view_sub_;
   rclcpp::Subscription<geometry_msgs::msg::Point>::SharedPtr ball_preview_sub_;
   std::vector<rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr> reload_robot_srvs_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reload_all_srv_;

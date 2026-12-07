@@ -1,0 +1,22 @@
+# Example of a `decisions` check: no geometry is graded, only which brain decisions show up.
+description: >-
+  Striker 1.5 m behind the ball on the kick line, nobody else around: it should walk up and end in a kick within
+  10 s, without a kickoff_walk. Copy this file and change the start and the decisions to describe the behaviour a
+  change is meant to fix.
+robots_needed: [robot_05]
+defaults:
+  robot: robot_05
+  timeout: 10
+  view: {distance: 4.5, elevation: -65}
+scenarios:
+  striker-behind-ball:
+    desc: "1.5 m behind the ball, facing it, ball and goal straight ahead: expect a kick"
+    ball: [0.0, 0.0]
+    robot: {x: -1.5, y: 0.0, th: 0.0}
+    check:
+      type: decisions
+      must_see: [auto_visual_kick]   # the decision name this brain reports when it kicks
+      must_not_see: [kickoff_walk]
+      end_on: [kick, auto_visual_kick, cross]
+      min_time: 1
+    view: {center: ball}

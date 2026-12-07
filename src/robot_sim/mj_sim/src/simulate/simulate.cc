@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2584,6 +2585,8 @@ void Simulate::Render() {
     }
   }
 
+  HandleRecording(rect);
+
   // 深度相机：按槽位请求渲染并回读像素（多机器人仿真可同时驱动多路）。
   // 深度相机：场景已在 RenderLoop 的锁内由 BuildDepthCamScenes() 快照完成，
   // 这里只做 GL 栅格化/回读，不访问 m_/d_，也不取 sim_->mtx。
@@ -2591,6 +2594,124 @@ void Simulate::Render() {
 
   // finalize
   this->platform_ui->SwapBuffers();
+}
+
+void Simulate::RequestRecordStart(const std::string& path) {
+  const std::lock_guard<std::mutex> lock(rec_mtx_);
+  rec_req_ = 1;
+  rec_req_path_ = path;
+}
+
+void Simulate::RequestRecordStop() {
+  const std::lock_guard<std::mutex> lock(rec_mtx_);
+  rec_req_ = 2;
+}
+
+void Simulate::RequestView(const ViewRequest& req) {
+  const std::lock_guard<std::mutex> lock(view_mtx_);
+  view_req_ = req;
+  view_pending_ = true;
+}
+
+void Simulate::ApplyViewRequest() {
+  ViewRequest r;
+  {
+    const std::lock_guard<std::mutex> lock(view_mtx_);
+    if (!view_pending_) return;
+    r = view_req_;
+    view_pending_ = false;
+  }
+  if (r.track) {
+    this->cam.type = mjCAMERA_TRACKING;
+    this->cam.fixedcamid = -1;
+    this->cam.trackbodyid = r.trackbodyid;
+    this->camera = 1;
+  } else {
+    this->cam.type = mjCAMERA_FREE;
+    this->cam.fixedcamid = -1;
+    this->cam.trackbodyid = 0;
+    mju_copy3(this->cam.lookat, r.lookat);
+    this->camera = 0;
+  }
+  this->cam.distance = r.distance;
+  this->cam.azimuth = r.azimuth;
+  this->cam.elevation = r.elevation;
+}
+
+void Simulate::StopRecording(const char* why) {
+  if (rec_pipe_ == nullptr) return;
+  const int rc = pclose(rec_pipe_);
+  rec_pipe_ = nullptr;
+  std::printf("[mj_sim][rec] stop (%s): %s (ffmpeg exit %d)\n", why, rec_path_.c_str(), rc);
+}
+
+// Called on the render thread after the scene is drawn, before the buffer swap.
+void Simulate::HandleRecording(const mjrRect& rect) {
+  int req;
+  std::string path;
+  {
+    const std::lock_guard<std::mutex> lock(rec_mtx_);
+    req = rec_req_;
+    rec_req_ = 0;
+    path = rec_req_path_;
+  }
+  if (req == 1 || req == 2) {
+    StopRecording("requested");
+  }
+  if (req == 1) {
+    const int w = rect.width & ~1, h = rect.height & ~1;
+    if (w <= 0 || h <= 0) {
+      std::printf("[mj_sim][rec] cannot start: empty viewport\n");
+      return;
+    }
+    // The path goes through a shell: refuse anything the shell could interpret.
+    if (path.empty() || path.find_first_of("'\"`$\\;&|<>\n") != std::string::npos) {
+      std::printf("[mj_sim][rec] cannot start: bad path '%s'\n", path.c_str());
+      return;
+    }
+    const std::string cmd =
+        "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s " + std::to_string(w) + "x" + std::to_string(h) +
+        " -use_wallclock_as_timestamps 1 -i - -vf fps=30 -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p '" +
+        path + "'";
+    std::signal(SIGPIPE, SIG_IGN);
+    rec_pipe_ = popen(cmd.c_str(), "w");
+    if (rec_pipe_ == nullptr) {
+      std::printf("[mj_sim][rec] cannot start: popen failed\n");
+      return;
+    }
+    rec_path_ = path;
+    rec_w_ = w;
+    rec_h_ = h;
+    rec_full_w_ = rect.width;
+    rec_full_h_ = rect.height;
+    rec_last_frame_ = std::chrono::steady_clock::time_point{};
+    std::printf("[mj_sim][rec] start: %s (%dx%d)\n", path.c_str(), w, h);
+  }
+  if (rec_pipe_ == nullptr) return;
+
+  if (rect.width != rec_full_w_ || rect.height != rec_full_h_) {
+    std::printf("[mj_sim][rec] WARNING: viewport size changed (%dx%d -> %dx%d)\n", rec_full_w_, rec_full_h_,
+                rect.width, rect.height);
+    StopRecording("viewport resized");
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (rec_last_frame_ != std::chrono::steady_clock::time_point{} &&
+      now - rec_last_frame_ < std::chrono::microseconds(33333)) {
+    return;
+  }
+  rec_last_frame_ = now;
+
+  const size_t fw = rect.width, fh = rect.height, w = rec_w_, h = rec_h_;
+  rec_rgb_.resize(3 * fw * fh);
+  mjr_readPixels(rec_rgb_.data(), nullptr, rect, &this->platform_ui->mjr_context());
+  rec_out_.resize(3 * w * h);
+  for (size_t r = 0; r < h; ++r) {  // flip up-down, crop to even size
+    std::memcpy(&rec_out_[3 * w * r], &rec_rgb_[3 * fw * (fh - 1 - r)], 3 * w);
+  }
+  if (std::fwrite(rec_out_.data(), 1, rec_out_.size(), rec_pipe_) != rec_out_.size()) {
+    StopRecording("write failed");
+  }
 }
 
 bool Simulate::ConfigureDepthCamera(int slot, int cam_index, int width, int height) {
@@ -2918,6 +3039,8 @@ void Simulate::RenderLoop() {
       // poll and handle events
       this->platform_ui->PollEvents();
 
+      ApplyViewRequest();
+
       // upload assets if requested
       bool upload_notify = false;
       if (hfield_upload_ != -1) {
@@ -2980,6 +3103,8 @@ void Simulate::RenderLoop() {
       }
     }
   }
+
+  StopRecording("shutdown");
 
   if (!is_passive_) {
     mjv_freeScene(&this->scn);

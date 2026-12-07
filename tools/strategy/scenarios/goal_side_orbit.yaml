@@ -1,0 +1,31 @@
+# The striker's orbit around the ball: Adjust / Chase circle_back should go round the own-goal side when the robot
+# is ahead of or beside the ball, and keep the shorter arc for small corrections. Built for the goal-side-orbit change.
+description: >-
+  Striker orbit around the ball. With the robot ahead of the ball (|deltaDir| > 90 deg) it should circle via the
+  own-goal side (CCW on the right side of the pitch, CW on the left), not over the touch-line side (the shorter arc,
+  which the old rule took). Behind the ball, 40 deg off the kick line, it should keep the shorter arc without a
+  latch or wobble. Look at the side the robot circles on and whether it gets behind the ball.
+robots_needed: [robot_05]
+defaults:
+  robot: robot_05
+  timeout: 15
+  view: {distance: 4.5, elevation: -65}
+scenarios:
+  goal-side-right:
+    desc: "ahead of the ball on the right side: orbit CCW via the own-goal side (the shorter arc is CW, the old rule)"
+    ball: [1.0, -2.0]
+    robot: {r: 0.92, phi: 0.2}
+    check: {type: orbit, expect: +1}
+    view: {center: ball}
+  goal-side-left:
+    desc: "mirror: ahead of the ball on the left side: orbit CW via the own-goal side"
+    ball: [1.0, 2.0]
+    robot: {r: 0.92, phi: -0.2}
+    check: {type: orbit, expect: -1}
+    view: {center: ball}
+  behind-ball:
+    desc: "behind the ball, 40 deg off the kick line (under the 60 deg release): shorter-arc correction, no latch, no wobble"
+    ball: [1.0, -2.0]
+    robot: {phi_off: 0.7, r: 0.6}
+    check: {type: orbit, expect: short}
+    view: {center: ball}

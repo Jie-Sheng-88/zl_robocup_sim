@@ -21,6 +21,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -87,6 +88,22 @@ class Simulate {
 
   // loop to render the UI (must be called from main thread because of MacOS)
   void RenderLoop();
+
+  // Video recording of the 3D viewport (thread-safe requests; the GL read and the ffmpeg pipe are on the render
+  // thread). Start: frames (at most 30 per wall-clock second) are piped to `ffmpeg ... <path>` (libx264, mp4).
+  // Stop: closes the pipe. A viewport size change during recording stops it.
+  void RequestRecordStart(const std::string& path);
+  void RequestRecordStop();
+
+  // Camera change for the window, applied on the render thread. track=false: free camera looking at lookat;
+  // track=true: tracking camera on body `trackbodyid`.
+  struct ViewRequest {
+    bool track = false;
+    int trackbodyid = 0;
+    double lookat[3] = {0, 0, 0};
+    double distance = 0, azimuth = 0, elevation = 0;
+  };
+  void RequestView(const ViewRequest& req);
 
   // add state to history buffer
   void AddToHistory();
@@ -169,6 +186,22 @@ class Simulate {
   double fps_ = 0;
   double ui_fps_limit_ = 0;  // ZL_ROBOT_UI_FPS>0 时的软件限帧（帧/秒），0=不限
   bool fps_log_ = false;     // ZL_ROBOT_UI_FPS_LOG=1 时把帧率周期写日志（[mj_sim][ui] fps=...）
+
+  // recording (see RequestRecordStart) and view requests
+  void ApplyViewRequest();
+  void HandleRecording(const mjrRect& rect);
+  void StopRecording(const char* why);
+  std::mutex rec_mtx_;
+  int rec_req_ = 0;  // 1 = start, 2 = stop (guarded by rec_mtx_)
+  std::string rec_req_path_;
+  std::FILE* rec_pipe_ = nullptr;  // render thread only
+  std::string rec_path_;
+  int rec_w_ = 0, rec_h_ = 0, rec_full_w_ = 0, rec_full_h_ = 0;
+  std::chrono::steady_clock::time_point rec_last_frame_;
+  std::vector<unsigned char> rec_rgb_, rec_out_;
+  std::mutex view_mtx_;
+  bool view_pending_ = false;
+  ViewRequest view_req_;
 
   // options
   // 这些量由 MujocoSimBase::ApplyStartupOptions() 从 ROS 参数（viewer.* 分组）写入，
