@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for the strategy tools' pure logic (no ROS, no sim): python3 tools/strategy/test_strategy_tools.py"""
+import math
 import sys
 import types
 import unittest
@@ -157,6 +158,127 @@ class GcReceiverTests(unittest.TestCase):
             self.assertIsNone(overlay)
             self.assertEqual(cmd, "ros2 launch game_controller launch.py")
             self.assertEqual(setups[-1], "/repo/install/setup.bash")
+
+
+class OrbitGeometryTests(unittest.TestCase):
+    def setUp(self):
+        import orbit_scenario
+        self.o = orbit_scenario
+
+    def test_frames(self):
+        o = self.o
+        x, y, th = o.own_to_world(True, 1.0, -2.0, 0.5)
+        self.assertAlmostEqual(x, -1.0)
+        self.assertAlmostEqual(y, 2.0)
+        self.assertAlmostEqual(th, o.wrap(0.5 + math.pi))
+        self.assertEqual(o.own_to_world(False, 1.0, -2.0, 0.5), (1.0, -2.0, 0.5))
+        self.assertTrue(o.is_team_a("robot_03"))
+        self.assertFalse(o.is_team_a("robot_04"))
+
+    def test_goal_side_right(self):
+        o = self.o
+        sc = o.SCENARIOS["goal-side-right"]
+        ball, pose, phi0 = o.start_pose(sc)
+        target = o.behind_angle(ball)
+        self.assertAlmostEqual(o.kick_dir(ball), 0.32175, places=4)
+        self.assertEqual(o.shorter_dir(phi0, target), -1)   # the old rule goes CW, the expectation is CCW
+        self.assertEqual(sc["expect"], 1)
+        self.assertAlmostEqual(math.hypot(pose[0] - 1.0, pose[1] + 2.0), 0.92)
+        self.assertAlmostEqual(o.wrap(pose[2] - phi0 - math.pi), 0.0)  # facing the ball
+
+    def test_mirror_and_behind(self):
+        o = self.o
+        ball, _, phi0 = o.start_pose(o.SCENARIOS["goal-side-left"])
+        self.assertEqual(o.shorter_dir(phi0, o.behind_angle(ball)), 1)
+        ball, _, phi0 = o.start_pose(o.SCENARIOS["behind-ball"])
+        self.assertAlmostEqual(abs(o.wrap(phi0 - o.behind_angle(ball))), 0.7)
+        self.assertEqual(o.shorter_dir(phi0, o.behind_angle(ball)), -1)
+
+    def test_crossed_guard(self):
+        o = self.o
+        g = o.guard_angle((1.0, -2.0))
+        ccw = [o.wrap(0.2 + 0.1 * i) for i in range(33)]   # 0.2 .. 3.4 passes the guard at 2.9
+        cw = [o.wrap(0.2 - 0.1 * i) for i in range(31)]    # 0.2 .. -2.8 does not
+        self.assertTrue(o.crossed_guard(ccw, g))
+        self.assertFalse(o.crossed_guard(cw, g))
+
+    def test_analyse_and_wobble(self):
+        o = self.o
+        sc = o.SCENARIOS["goal-side-right"]
+        _, _, phi0 = o.start_pose(sc)
+        rows = []
+        for i in range(40):  # CCW round to the spot behind the ball
+            phi = phi0 + 0.09 * i
+            rows.append(dict(t=i / 10, robot=[1 + 0.9 * math.cos(phi), -2 + 0.9 * math.sin(phi), 0.0],
+                             ball=[1.0, -2.0], dec="adjust"))
+        r = o.analyse(sc, rows, [1, 1, -1])
+        self.assertEqual(r["observed"], 1)
+        self.assertTrue(r["goal_side"])
+        self.assertTrue(r["passed"])
+        self.assertEqual(r["orbit_signs"], {"1": 2, "-1": 1})
+        self.assertFalse(r["ball_shoved"])
+        self.assertEqual(o.wobble([0.0, 0.05, 0.1, 0.05, 0.0, 0.05, 0.1, 0.05, 0.0], 3.0, None)[0], 3)
+        self.assertEqual(o.wobble([0.0] * 6, 3.0, None)[0], 0)
+
+    def _rows(self, name, phis, dec="adjust"):
+        o = self.o
+        ball = o.SCENARIOS[name]["ball"]
+        return [dict(t=i / 10, robot=[ball[0] + 0.8 * math.cos(p), ball[1] + 0.8 * math.sin(p), 0.0],
+                     ball=list(ball), dec=dec) for i, p in enumerate(phis)]
+
+    def test_stationary_is_never_pass(self):
+        o = self.o
+        for name, sc in o.SCENARIOS.items():
+            _, _, phi0 = o.start_pose(sc)
+            for end in ("timeout", "decision:kick"):
+                r = o.analyse(sc, self._rows(name, [phi0] * 50), [], end)
+                self.assertNotEqual(r["result"], "PASS", (name, end))
+
+    def test_never_arriving_goal_side_fails(self):
+        o = self.o
+        sc = o.SCENARIOS["goal-side-right"]
+        _, _, phi0 = o.start_pose(sc)
+        rows = self._rows("goal-side-right", [phi0 + 0.02 * i for i in range(60)])   # CCW but stops half way
+        r = o.analyse(sc, rows, [], "timeout")
+        self.assertEqual(r["observed"], 1)
+        self.assertIsNone(r["t_behind"])
+        self.assertEqual(r["result"], "FAIL")
+        r = o.analyse(sc, rows, [], "decision:auto_visual_kick")
+        self.assertEqual((r["result"], r["end"]), ("FAIL", "decision:auto_visual_kick"))
+
+    def test_goal_side_left(self):
+        o = self.o
+        sc = o.SCENARIOS["goal-side-left"]
+        _, _, phi0 = o.start_pose(sc)
+        cw = self._rows("goal-side-left", [phi0 - 0.09 * i for i in range(40)])
+        r = o.analyse(sc, cw, [], "behind")
+        self.assertEqual((r["observed"], r["goal_side"], r["result"]), (-1, True, "PASS"))
+        ccw = self._rows("goal-side-left", [phi0 + 0.05 * i for i in range(40)])   # the short way round: wrong
+        self.assertEqual(o.analyse(sc, ccw, [], "behind")["result"], "FAIL")
+
+    def test_behind_ball_kick_before_moving_is_inconclusive(self):
+        o = self.o
+        sc = o.SCENARIOS["behind-ball"]
+        _, _, phi0 = o.start_pose(sc)
+        r = o.analyse(sc, self._rows("behind-ball", [phi0] * 5, "auto_visual_kick"), [], "decision:auto_visual_kick")
+        self.assertEqual(r["result"], "INCONCLUSIVE")
+        self.assertIn("before Adjust moved", r["note"])
+        short = o.shorter_dir(phi0, o.behind_angle(sc["ball"]))
+        moved = self._rows("behind-ball", [phi0 + short * 0.03 * i for i in range(8)])
+        self.assertEqual(o.analyse(sc, moved, [], "decision:kick")["result"], "PASS")
+
+    def test_team_a_start_converts_to_world(self):
+        o = self.o
+        sc = o.SCENARIOS["goal-side-right"]
+        ball, pose, phi0 = o.start_pose(sc)
+        bw = o.world_to_own(True, ball[0], ball[1], 0.0)
+        rw = o.own_to_world(True, *pose)
+        self.assertAlmostEqual(bw[0], -1.0)
+        self.assertAlmostEqual(bw[1], 2.0)
+        self.assertAlmostEqual(rw[0], -pose[0])
+        self.assertAlmostEqual(rw[1], -pose[1])
+        # facing the ball in the world too
+        self.assertAlmostEqual(o.wrap(rw[2] - math.atan2(bw[1] - rw[1], bw[0] - rw[0])), 0.0)
 
 
 if __name__ == "__main__":

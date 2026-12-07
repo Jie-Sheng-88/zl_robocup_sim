@@ -82,6 +82,71 @@ python3 tools/strategy/drill_report.py results/drill_feature_1
 ball's path at the shot, its closest approach, and the brain decisions it reported meanwhile. It writes
 `<tag>.drill.json` next to the inputs.
 
+## Placement scenarios: goal-side orbit
+
+`orbit_scenario.py` tests how a striker circles the ball. It teleports one robot and the ball to a start given in the
+robot's own field frame (own goal at x = -7, attacking +x) and watches the robot get behind the ball. Built for a
+brain whose `Adjust` (and Chase `circle_back`) orbits on the own-goal side: with the robot ahead of or beside the ball
+(|deltaDir| > 90 deg) it latches the arc that passes between the ball and its own goal (CCW on the right side of the
+pitch, y < 0; CW on the left), releases below 60 deg, and keeps the shorter arc for small corrections.
+
+![Goal-side orbit sketch](images/goal-side-orbit.png)
+
+Sketch: own goal at the bottom, robot = square, ball = circle; turquoise = the goal-side arc expected, red = the
+touch-line arc (the shorter one, which the old rule took).
+
+| Scenario | Start (own frame) | Expected |
+|---|---|---|
+| `goal-side-right` | ball (1, -2); robot 0.92 m from the ball at 0.2 rad, facing it | CCW via the own-goal side (shorter arc is CW) |
+| `goal-side-left` | mirror: ball (1, +2), angle -0.2 rad | CW |
+| `behind-ball` | ball (1, -2); robot 0.6 m away, 0.7 rad (40 deg) off the spot behind the ball | no latch, shorter arc, no wobble |
+
+Scenarios are a dict at the top of the script; add more there. Run (sim up with only the striker, e.g.
+`docker/sim.sh up --robots robot_05 --brain-ws-b <your brain workspace> --no-layout`):
+
+```bash
+docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/orbit_scenario.py all"
+docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/orbit_scenario.py goal-side-right --repeat 3 --timeout 20"
+```
+
+Options: `--robot` (default `robot_05`), `--brain-ws` (default `$BRAIN_WS`, else `brain_ws` of `inventory.local.yaml`;
+only for the optional telemetry), `--timeout` (s per run, default 15), `--repeat`, `--out` (JSONL, one line per run,
+default `results/orbit/<timestamp>.jsonl`), `--list`. Exit status is non-zero if any run fails.
+
+A run ends at the timeout, when the decision becomes a kick (`kick`, `auto_visual_kick`, `cross`, `kickoff_walk`), or
+when the robot is behind the ball (within 0.35 rad of the kick line, closer than 0.7 m). Per run it prints:
+
+- observed orbit direction: the net change of the robot's angle around the ball (from ground truth) until it first
+  gets within 0.35 rad of the spot behind the ball, next to the shorter-arc direction (what the old rule does);
+- goal side: whether the path crossed the ball-to-own-goal ray on the way;
+- time to get behind the ball and the decisions seen (with sample counts; a `kickoff_walk` is flagged);
+- optional telemetry (`/soccer/telemetry/events`, needs a brain workspace that defines `brain/msg/TelemetryEvent`):
+  `orbitSign` values from `adjust5`, `circleBackDir` from `Chase4`, and the number of `adjust5` events received.
+  The brain caps each path at 5 Hz and drops repeated text, and `adjust5` logs `enter` every tick, so the
+  `deltaDir ... orbitSign` line practically never gets through (none seen in many adjust-heavy runs): `orbitSign -` is
+  normal and says nothing. Judge the run by the measured path;
+- wobble: sign reversals of the angular velocity (|dphi| > 0.03 rad per 0.2 s) and the largest deviation from the kick
+  line after first arriving; and the ball's displacement (flagged above 0.3 m: the robot shoved it).
+
+Each run also records why it ended (`end`): `behind`, `timeout` or `decision:<dec>`.
+
+- PASS, +1 / -1 scenarios: the robot got behind the ball (arrived), in the expected direction, via the own-goal side.
+  Not arriving (timeout, or a kick decision first) is a FAIL, shown with its `end` reason.
+- `behind-ball`: PASS if the net direction is the shorter arc, with at most 2 reversals, and the robot arrived, or a
+  kick decision ended the run after it had orbited at least 0.1 rad. If a kick decision ended the run before it moved
+  (the brain handed to the vision kick at once, `handed to the kick before Adjust moved`) the result is INCONCLUSIVE,
+  not PASS; anything else is FAIL.
+- A run that cannot be set up (GameController not PLAY, teleport not seen within 2 s) is a FAIL with the reason.
+- Placement is verified: the tool re-sends it until the robot is seen within 0.15 m and the ball within 0.1 m of the
+  placed values, and only decisions received after that count (an old `kickoff_walk` cannot end a run).
+
+The robot may still be moving when it is placed; that is fine. The sim is not deterministic, so use `--repeat`.
+
+Referee: so that a run never depends on how the previous one ended (a goal puts the GameController in READY with the
+other team kicking off), the tool turns the match manager's auto referee off (restored at exit) and, before every run,
+sets the GameController to PLAYING with the robot's team kicking off through the panel (`:8090`), then waits until the
+brain reports `gc` PLAY. If that never happens, the run is a FAIL with the reason.
+
 ## Comparing two keepers
 
 Run the same drill once per workspace, with different tags and otherwise identical options:
