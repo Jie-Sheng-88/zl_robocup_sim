@@ -30,6 +30,8 @@ team B on the other (e.g. main). Build both, then:
 
 Each robot's brain is started from its team's workspace (default: `BRAIN_WS` / inventory `brain_ws`, as before).
 
+To play recorded A/B matches and keeper drills automatically, see [docs/strategy-testing.md](docs/strategy-testing.md).
+
 ## 环境要求
 
 | 项 | 要求 |
