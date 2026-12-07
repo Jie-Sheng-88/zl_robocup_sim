@@ -162,13 +162,23 @@ Prerequisites:
   `ZL_WORKSPACES` (default: this repository's parent directory; `ZL_BRAIN_WS` picks the default brain).
 
 ```bash
-docker/sim.sh image                      # build the image (once)
+docker/sim.sh up        # image, container and builds as needed, then 3v3 up, standup and the window layout
+# set PLAYING in the referee panel (right-hand side, http://127.0.0.1:8090)
+docker/sim.sh down      # stop the run (--stop also removes the container)
+```
+
+`up` options: `--players 1|2|3` (robots a side, default 3), `--robots "robot_01 robot_04"`, `--no-standup`,
+`--no-layout`; anything else goes to `robocup_sim up` (e.g. `--headless`, `--ball-source yolo`). The steps it runs
+can also be run one by one:
+
+```bash
+docker/sim.sh image                      # build the image
 docker/sim.sh start                      # start the container (host network, X11 and NVIDIA GL forwarded if present)
 docker/sim.sh build-brain ../<brain_ws>  # build a brain workspace (incremental)
 docker/sim.sh build                      # build this repository (writes inventory.local.yaml)
 docker/sim.sh sim up --role all --robots "robot_01 robot_02 robot_03 robot_04 robot_05 robot_06"
 docker/sim.sh sim standup
-# open http://127.0.0.1:8090 and set the match state to PLAYING in the referee panel
+python3 tools/viewer_layout.py           # on the host: viewer top-left, match manager under it, referee panel right
 docker/sim.sh sim down
 docker/sim.sh stop                       # remove the container
 ```

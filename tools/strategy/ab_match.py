@@ -4,8 +4,8 @@
 Run from the sim's own environment (ROS 2 Humble, e.g. `docker/sim.sh exec "python3 tools/strategy/ab_match.py ..."`),
 the same place `./robocup_sim` runs.
 One match:
-  1. write roster.local.yaml (1v1, 2v2, 3v3 or --lineup) in the repo root and bring the sim up without its
-     built-in referee: `up --role control`, `up --role sim --no-match`, then one `up --role brain` with
+  1. write runtime/ab_match.roster.yaml (1v1, 2v2, 3v3 or --lineup; passed to each `up` with --roster) and bring
+     the sim up without its built-in referee: `up --role control`, `up --role sim --no-match`, then one `up --role brain` with
      --brain-ws-a / --brain-ws-b (team A's robots run workspace A, team B's run workspace B);
   2. start the brains' own GameController receiver (`brain/game_controller_node`, UDP 3838, domain 100) from
      workspace A, plus this repo's referee pieces: referee_ui/app/gc_ui.py (panel on :8090), match_manager.py
@@ -105,7 +105,7 @@ def team_ids(roster: list) -> dict[str, int]:
 
 
 def write_roster(roster: list, path: Path) -> None:
-    lines = ["# Written by tools/strategy/ab_match.py (gitignored: roster*.local.yaml).",
+    lines = ["# Written by tools/strategy/ab_match.py (under runtime/, gitignored).",
              "match:", "  team_a_id: 29", "  team_b_id: 30", "  players_per_team: 3", "", "robots:"]
     for name, team, pid, role in roster:
         lines.append(f"  - {{name: {name}, team: {team}, player_id: {pid}, role: {role}, enabled: true, "
@@ -273,7 +273,10 @@ def play_one(a, n: int) -> dict:
 def _run(a, n: int, tag: str) -> None:
     out_dir = Path(a.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    roster_path = ROOT / "roster.local.yaml"
+    # its own roster file, passed to every `up` (not roster.local.yaml, which is the user's and robocup_sim reads
+    # by default: a plain `./robocup_sim up` afterwards must not inherit this match's line-up)
+    roster_path = ROOT / "runtime/ab_match.roster.yaml"
+    roster_path.parent.mkdir(parents=True, exist_ok=True)
     write_roster(a.roster, roster_path)
     log(f"wrote {roster_path} ({a.lineup_label})")
     sim("down", check=False)
@@ -282,14 +285,15 @@ def _run(a, n: int, tag: str) -> None:
     log(f"match {tag}: {a.lineup_label}, half={a.half_minutes} min, "
         f"A={brain_label(a.brain_a)} B={brain_label(a.brain_b)}")
     # --no-match leaves out the built-in referee_ui, match_manager and HL v12 game_controller node
-    sim("up", "--role", "control", *head)
-    sim("up", "--role", "sim", "--no-match", *head)
+    ros = ("--roster", str(roster_path))
+    sim("up", "--role", "control", *ros, *head)
+    sim("up", "--role", "sim", "--no-match", *ros, *head)
     if a.brain_config:
         install_brain_config(a.brain_config)
     brain_args = ["--brain-ws-a", str(a.brain_a)]
     if any(r[1] == "B" for r in a.roster):
         brain_args += ["--brain-ws-b", str(a.brain_b)]
-    sim("up", "--role", "brain", *brain_args)
+    sim("up", "--role", "brain", *ros, *brain_args)
     # the brains' GameController receiver (v20 or v12 on 3838) publishes /soccer/game_controller with their messages
     bg("ros2 run brain game_controller_node --ros-args -p port:=3838 -p enable_ip_white_list:=false",
        out_dir / f"{tag}.receiver.log", 100, overlay=a.brain_a)
