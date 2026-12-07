@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libeigen3-dev libyaml-cpp-dev libopencv-dev libpcl-dev libboost-all-dev \
       libgl1-mesa-dev libglu1-mesa-dev libegl1 libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
       libxi-dev libxxf86vm-dev mesa-utils \
-      iproute2 procps psmisc less curl ca-certificates \
+      iproute2 procps psmisc less curl ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # zl_robot 1.2.26 needs numpy<2 (apt cv_bridge is built against NumPy 1.x) and onnxruntime for its policies.
