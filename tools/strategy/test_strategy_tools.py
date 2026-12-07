@@ -115,5 +115,49 @@ class McNemarTests(unittest.TestCase):
         self.assertEqual(compare.mcnemar_p(0, 0), 1.0)
 
 
+def _load_robocup_sim():
+    """The launcher script (no .py suffix) as a module."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("robocup_sim_cli", str(HERE.parents[1] / "robocup_sim"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class GcReceiverTests(unittest.TestCase):
+    """`robocup_sim up` must publish /soccer/game_controller with the brains' own messages when their workspace has
+    its receiver: this repo's HL v12 messages are laid out differently, and the brains then drop every packet."""
+
+    def setUp(self):
+        try:
+            self.rs = _load_robocup_sim()
+        except ImportError as e:  # PyYAML missing on a bare host
+            self.skipTest(f"robocup_sim not importable: {e}")
+
+    def test_brain_receiver_when_the_workspace_has_one(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            node = ws / self.rs.BRAIN_GC_NODE
+            node.parent.mkdir(parents=True)
+            node.write_text("")
+            setups, cmd, overlay = self.rs.gc_receiver(ws, "/repo/install/setup.bash")
+            self.assertEqual(overlay, ws)
+            self.assertIn("ros2 run brain game_controller_node", cmd)
+            self.assertIn("port:=3838", cmd)  # where the referee panel sends
+            self.assertEqual(setups[-1], str(ws / "install/setup.bash"))
+            self.assertNotIn("/repo/install/setup.bash", setups)  # the brain's messages, not this repo's
+            self.assertEqual(self.rs.BRAIN_GC_NODE, ab_match.GC_NODE)  # the receiver ab_match runs
+
+    def test_built_in_receiver_otherwise(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            setups, cmd, overlay = self.rs.gc_receiver(Path(d), "/repo/install/setup.bash")
+            self.assertIsNone(overlay)
+            self.assertEqual(cmd, "ros2 launch game_controller launch.py")
+            self.assertEqual(setups[-1], "/repo/install/setup.bash")
+
+
 if __name__ == "__main__":
     unittest.main()

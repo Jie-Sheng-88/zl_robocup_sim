@@ -2,13 +2,18 @@
 # Build and run zl_robocup_sim in a ROS 2 Humble container, on any Linux host (no ROS needed on the host).
 #
 #   docker/sim.sh up [OPTIONS]        everything in one go: image (if missing), container (if not running), build (if
-#                                     never built), ./robocup_sim up, standup, and the window layout on the host:
-#                                       --players N      N robots a side, robot_01.. and robot_04.. (default 3: 3v3)
+#                                     never built), ./robocup_sim up, standup, the window layout on the host, and the
+#                                     kickoff (robots onto their spots, PLAYING):
+#                                       --players N      N robots a side, robot_01.. and robot_04.. (default 3: 3v3;
+#                                                        1 = the strikers robot_02 and robot_05)
 #                                       --robots "..."   exactly these robots instead
-#                                       --no-standup     leave the robots lying down
+#                                       --no-standup     leave the robots lying down (and don't kick off)
+#                                       --no-play        don't kick off: the match waits in INITIAL for the panel
+#                                       --no-quick       kick off the slow way: READY -> SET -> PLAYING, robots walk
+#                                                        to their spots (default: placed straight on them)
 #                                       --no-layout      don't arrange the viewer and the referee panels
 #                                     any other option goes to `robocup_sim up` (--headless, --ball-source yolo, ...)
-#   docker/sim.sh down [--stop]       ./robocup_sim down; --stop also removes the container
+#   docker/sim.sh down [--stop]       ./robocup_sim down and close the panel windows; --stop also removes the container
 #   docker/sim.sh image               build the image
 #   docker/sim.sh start               start the long-lived container (host network)
 #   docker/sim.sh build [ARGS]        write inventory.local.yaml, then ./build.sh ARGS (colcon args) in the container
@@ -16,7 +21,7 @@
 #   docker/sim.sh sim ARGS            run ./robocup_sim ARGS in the container (up / down / status / doctor / standup)
 #   docker/sim.sh exec CMD            run a bash command in the container (ROS sourced, cwd /ws)
 #   docker/sim.sh shell               interactive shell
-#   docker/sim.sh stop                remove the container (built workspaces stay in their repos)
+#   docker/sim.sh stop                close the panel windows and remove the container (built workspaces stay in their repos)
 #
 # Paths and settings (override with env vars):
 #   ZL_WORKSPACES  mounted at the same path inside; brain workspaces must live under it   default: this repo's parent dir
@@ -111,6 +116,13 @@ nvidia_args() {
 }
 
 cmd="${1:-help}"; shift || true
+# The referee panel and match manager windows run on the host (tools/viewer_layout.py opens them with their own
+# browser profiles), so stopping the container doesn't close them; the MuJoCo viewer closes with the sim.
+close_panels() {
+  pkill -f "tools/viewer_[l]ayout.py" 2>/dev/null || true
+  if pkill -f "[.]cache/robocup_sim/layout" 2>/dev/null; then echo "sim.sh: closed the referee panel windows"; fi
+}
+
 case "$cmd" in
   image)
     docker build --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" -t "$IMAGE" "$HERE" ;;
@@ -164,19 +176,22 @@ case "$cmd" in
     write_inventory
     in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim $(printf '%q ' "$@")" ;;
   up)
-    players=3 robots="" standup=1 layout=1 pass=()
+    players=3 robots="" standup=1 layout=1 play=1 quick=1 pass=()
     while [ $# -gt 0 ]; do
       case "$1" in
         --players) players="${2:?--players N}"; shift 2 ;;
         --robots) robots="${2:?--robots LIST}"; shift 2 ;;
         --no-standup) standup=0; shift ;;
         --no-layout) layout=0; shift ;;
+        --no-play) play=0; shift ;;
+        --no-quick) quick=0; shift ;;
         *) pass+=("$1"); shift ;;
       esac
     done
     case "$players" in 1|2|3) ;; *) die "--players must be 1, 2 or 3" ;; esac
     if [ -z "$robots" ]; then
-      for i in $(seq 1 "$players"); do robots+="robot_0$i robot_0$((i + 3)) "; done
+      if [ "$players" = 1 ]; then robots="robot_02 robot_05"  # 1v1: the two strikers (01/04 are the keepers)
+      else for i in $(seq 1 "$players"); do robots+="robot_0$i robot_0$((i + 3)) "; done; fi
     fi
     headless=0; for a in ${pass[@]+"${pass[@]}"}; do [ "$a" = --headless ] && headless=1; done
     docker image inspect "$IMAGE" >/dev/null 2>&1 || "$0" image
@@ -195,14 +210,29 @@ case "$cmd" in
     if [ "$standup" = 1 ]; then
       in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim standup"
     fi
-    echo "sim.sh: up. Set PLAYING in the referee panel (http://127.0.0.1:8090); stop with: docker/sim.sh down" ;;
+    if [ "$standup" = 1 ] && [ "$play" = 1 ]; then
+      ko="./robocup_sim kickoff"; [ "$quick" = 0 ] && ko+=" --no-quick"
+      # the same roster as `up`, if one was passed
+      for ((k = 0; k < ${#pass[@]}; k++)); do
+        [ "${pass[$k]}" = --roster ] && ko+=" --roster $(printf '%q' "${pass[$((k + 1))]:-}")"
+      done
+      in_ctr "cd /ws/zl_robocup_sim && $ko"
+    fi
+    if [ "$standup" = 1 ] && [ "$play" = 1 ]; then
+      echo "sim.sh: up and PLAYING (referee panel http://127.0.0.1:8090); stop with: docker/sim.sh down"
+    else
+      echo "sim.sh: up. Set PLAYING in the referee panel (http://127.0.0.1:8090); stop with: docker/sim.sh down"
+    fi ;;
   down)
     if running; then in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim down"; fi
+    close_panels
     [ "${1:-}" = --stop ] && "$0" stop
     true ;;
   exec)  in_ctr "$*" ;;
   shell) running || die "container $NAME is not running"; docker exec -it -w /ws "$NAME" bash ;;
-  stop)  docker rm -f "$NAME" >/dev/null 2>&1 && echo "sim.sh: removed $NAME" || true ;;
+  stop)
+    close_panels
+    docker rm -f "$NAME" >/dev/null 2>&1 && echo "sim.sh: removed $NAME" || true ;;
   help|-h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' ;;
   *) die "unknown command: $cmd (try help)" ;;
 esac

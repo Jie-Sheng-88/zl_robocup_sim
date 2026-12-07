@@ -29,7 +29,9 @@ prefix; inside the container, give brain workspaces by their host path (they are
   topic that workspace A's receiver publishes. `ab_match.py` refuses a pairing that differs.
 - Workspace A must provide `brain/game_controller_node` (the brains' GameController receiver). Robot poses reach
   the referee through this repo's own `referee_ui/app/pose_reporter.py`.
-- If your brain reads `~/agents/soccer/brain.yaml` for the field dimensions, pass
+- The sim's brain profile (`configs/brain/sim_profile.yaml`, the brains' last parameter layer) sets
+  `game.field_type: adult_size`, the sim's pitch, so the field needs no `--brain-config`. For a brain whose sim
+  profile is not its last layer but that reads `~/agents/soccer/brain.yaml`, pass
   `--brain-config tools/strategy/examples/brain_field_adult_size.yaml` (the `adult_size` field preset). The file is copied
   to `~/agents/soccer/brain.yaml` before the brains start; an existing, different `brain.yaml` is saved as
   `brain.yaml.bak` and put back when the run ends. Without `--brain-config` that file is not touched.
