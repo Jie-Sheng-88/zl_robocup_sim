@@ -392,6 +392,24 @@ of orbit moments per match make this a guide, not a verdict; judge the behaviour
 of a trace row comes from its `wall` stamp (traces made before it existed are assumed to start with the log). The
 stats cards are drawn with ffmpeg (no matplotlib needed).
 
+### Cross highlights
+
+`highlights.py --crosses` makes a reel of the `cross` decisions (the striker kicks to a point in front of the
+opponent's penalty box instead of shooting) of one recorded match, plus its goals (`--no-goals` drops them,
+`--max-crosses N` caps the crosses, default 10, struck ones first):
+
+```bash
+python3 tools/strategy/highlights.py --crosses --match results/cross_pr12/cross_1 --label "Red: PR #12 (cross) vs Blue: main" \
+    --b-name "PR #12" --a-name main --out results/cross_pr12 --title "Cross kicks: PR #12 (red) vs main (blue)"
+```
+
+Each cross gets a wide view (kick spot and target), a 0.5x close-up of the kicker and a ball-follow view; a magenta
+line runs from the ball to the cross target (`target` in the `sim_replay` shots file, needs a rebuilt `sim_replay`).
+The target is taken as `(length/2 - penalty_dist/2, 0)` in the kicker's frame = (5.95, 0) on the adult-size pitch
+(length 14, penalty dist 2.1). The stats card gives per team: crosses, struck, median distance of the ball from the
+target 2.5 s after the strike, reached by a teammate / intercepted by an opponent (nearest robot within 0.5 m of the
+ball within 4 s), goals within 8 s. `summary.md` lists the crosses with their match clock.
+
 ## Outputs
 
 In `--out-dir` (default `results/`, gitignored). If `<tag>_1.trace.jsonl` already exists, the tag gets a timestamp

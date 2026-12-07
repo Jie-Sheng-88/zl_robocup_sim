@@ -35,6 +35,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +60,17 @@ SHOT_HALF_WIDTH = 1.3
 SHOT_MAX_T = 4.0          # s: the projected crossing must be this soon
 GOAL_PRE, GOAL_POST = 6.0, 2.0
 SHOT_PRE, SHOT_POST = 4.0, 2.0
+CROSS_MERGE_S = 0.5       # s: cross stretches closer than this are one cross (also bridges 1-2 row blips)
+CROSS_STRUCK_SPEED = 1.0  # m/s: the ball is "struck" when it rises above this during / within 1.5 s of the stretch start
+CROSS_STRUCK_WITHIN = 1.5
+CROSS_LANDS_S = 2.5       # s after the strike: where the ball "ended up"
+CROSS_REACH_DIST, CROSS_REACH_S = 0.5, 4.0   # m / s: the next robot to touch the ball
+CROSS_GOAL_S = 8.0        # s: a goal this soon after the strike belongs to the cross
+CROSS_PRE, CROSS_POST = 3.0, 4.0
+# Cross target in the kicker's own frame: (length/2 - penalty_dist/2, 0), adult-size pitch (recorder.FIELD_ADULTSIZE:
+# length 14, penalty_dist 2.1) = (5.95, 0).
+FIELD_LENGTH, PENALTY_DIST = 14.0, 2.1
+CROSS_TARGET = (FIELD_LENGTH / 2 - PENALTY_DIST / 2, 0.0)
 FPS = 30
 W, H = 1280, 720
 GOAL_X = 7.0
@@ -116,7 +128,20 @@ def load_trace(prefix: Path) -> list[dict]:
         for line in f:
             if line.strip():
                 rows.append(json.loads(line))
-    return rows
+    return drop_stray_lead(rows)
+
+
+def drop_stray_lead(rows: list[dict], gap: float = 2.0) -> list[dict]:
+    """Older recorders wrote one row before the first game-controller message (state unknown, taken as PLAYING),
+    seconds before kick-off. Drop leading rows followed by a wall-clock gap of more than `gap` seconds."""
+    k = 0
+    for i in range(min(len(rows) - 1, 5)):
+        w0, w1 = rows[i].get("wall"), rows[i + 1].get("wall")
+        if w0 is not None and w1 is not None and w1 - w0 > gap:
+            k = i + 1
+    if k:
+        log(f"dropped {k} stray trace row(s) before kick-off")
+    return rows[k:]
 
 
 class StateLog:
@@ -399,6 +424,104 @@ def detect_shots(rows: list[dict]) -> list[dict]:
     return out
 
 
+def detect_crosses(rows: list[dict]) -> list[dict]:
+    """Cross events: a stretch of rows where a robot's decision is `cross` (stretches less than CROSS_MERGE_S apart are
+    merged, which also bridges 1-2 row blips). Per event (own-frame coordinates are the kicker's own frame):
+      struck: the ball sped up above CROSS_STRUCK_SPEED (rising from below it) during the stretch or within 1.5 s of
+        its start; strike_i / strike_t = that row. kick_own = ball just before the strike, end_own = ball 2.5 s after
+        it, target_dist = from there to CROSS_TARGET.
+      next_touch: the nearest other robot within 0.5 m of the ball within 4 s of the strike (kicker excluded):
+        'teammate' / 'opponent' / 'none' (next_robot, next_t).
+      goal: team that scored within 8 s of the strike (None when no goal)."""
+    teams = robot_index(rows)
+    goals = detect_goals(rows)
+    out: list[dict] = []
+    speed = [math.hypot(r["ball"]["vx"], r["ball"]["vy"]) for r in rows]
+    for name, team in teams.items():
+        idx = []
+        for i, row in enumerate(rows):
+            me = next((b for b in row["robots"] if b["robot"] == name), None)
+            if me is not None and me.get("decision") == "cross":
+                idx.append(i)
+        stretches: list[list[int]] = []
+        for i in idx:
+            if stretches and rows[i]["t"] - rows[stretches[-1][1]]["t"] < CROSS_MERGE_S:
+                stretches[-1][1] = i
+            else:
+                stretches.append([i, i])
+        for i0, i1 in stretches:
+            t0, t1 = rows[i0]["t"], rows[i1]["t"]
+            strike = None
+            for k in range(i0, len(rows)):
+                if rows[k]["t"] > max(t1, t0 + CROSS_STRUCK_WITHIN):
+                    break
+                if speed[k] > CROSS_STRUCK_SPEED and (k == 0 or speed[k - 1] <= CROSS_STRUCK_SPEED):
+                    strike = k
+                    break
+            kick_i = max(strike - 1, 0) if strike is not None else i1
+            kb = rows[kick_i]["ball"]
+            ev = {"kind": "cross", "robot": name, "team": team, "role": role_of(rows, name), "i0": i0, "i1": i1,
+                  "t0": t0, "t1": t1, "struck": strike is not None, "strike_i": strike,
+                  "strike_t": rows[strike]["t"] if strike is not None else None,
+                  "kick_own": own_xy(team, kb["x"], kb["y"]), "end_own": None, "target_dist": None,
+                  "next_touch": None, "next_robot": None, "next_t": None, "goal": None,
+                  "ball_w0": world_xy(kb["x"], kb["y"]),
+                  "target_w": world_xy(*own_xy(team, *CROSS_TARGET))}
+            if strike is not None:
+                ts = rows[strike]["t"]
+                end_i = next((j for j in range(strike, len(rows)) if rows[j]["t"] >= ts + CROSS_LANDS_S), len(rows) - 1)
+                eb = rows[end_i]["ball"]
+                ev["end_own"] = own_xy(team, eb["x"], eb["y"])
+                ev["target_dist"] = round(math.hypot(ev["end_own"][0] - CROSS_TARGET[0],
+                                                     ev["end_own"][1] - CROSS_TARGET[1]), 2)
+                ev["next_touch"] = "none"
+                for j in range(strike + 1, len(rows)):
+                    if rows[j]["t"] > ts + CROSS_REACH_S:
+                        break
+                    b = rows[j]["ball"]
+                    near = [(math.hypot(x["x"] - b["x"], x["y"] - b["y"]), x) for x in rows[j]["robots"]
+                            if x["robot"] != name]
+                    if near:
+                        d, x = min(near, key=lambda c: c[0])
+                        if d <= CROSS_REACH_DIST:
+                            ev["next_touch"] = "teammate" if x["team"] == team else "opponent"
+                            ev["next_robot"], ev["next_t"] = x["robot"], rows[j]["t"]
+                            break
+                g = next((g for g in goals if ts <= g["t0"] <= ts + CROSS_GOAL_S), None)
+                ev["goal"] = g["team"] if g else None
+            out.append(ev)
+    out.sort(key=lambda e: e["i0"])
+    return out
+
+
+def cross_metrics(mine: list[dict]) -> dict:
+    """Cross statistics of one team: counts next to percentages (reached / intercepted are over the struck crosses)."""
+    struck = [c for c in mine if c["struck"]]
+    pct = lambda k, n: round(100 * k / n, 1) if n else None
+    dist = [c["target_dist"] for c in struck]
+    mates = sum(c["next_touch"] == "teammate" for c in struck)
+    opps = sum(c["next_touch"] == "opponent" for c in struck)
+    return {"crosses": len(mine), "struck": len(struck),
+            "target_dist_median_m": round(statistics.median(dist), 2) if dist else None,
+            "teammate_pct": pct(mates, len(struck)), "teammate_k": mates,
+            "opponent_pct": pct(opps, len(struck)), "opponent_k": opps,
+            "goals_8s": sum(1 for c in struck if c["goal"] == c["team"])}
+
+
+def cross_stats(crosses: list[dict], goals: list[dict]) -> dict:
+    return {team: {**cross_metrics([c for c in crosses if c["team"] == team]),
+                   "goals": sum(1 for g in goals if g["team"] == team)} for team in ("home", "away")}
+
+
+def select_crosses(crosses: list[dict], goals: list[dict], max_crosses: int = 10, with_goals: bool = True) -> list[dict]:
+    """Up to max_crosses crosses (the struck ones first, then in time order) and the goals, in match order."""
+    struck = [c for c in crosses if c["struck"]]
+    pick = sorted(struck or crosses, key=lambda c: c["i0"])[:max_crosses]   # a cross that never kicked shows nothing
+    for c in pick:
+        c["score"] = 1.0 if c["struck"] else 0.0
+    return sorted(pick + (goals if with_goals else []), key=lambda e: e["i0"])
+
+
 def is_striker_orbit(o: dict) -> bool:
     """By the decision family the moment started in (chase / adjust = the striker; clear_* = the keeper's clearance):
     the family is what the orbit detector keys on and what the change under test affects."""
@@ -488,6 +611,16 @@ def event_text(ev: dict, a_name: str, b_name: str) -> str:
         return f"Goal: {who(ev['team'])} scores, {ev['score']}"
     if ev["kind"] == "shot":
         return f"Shot by {who(ev['team'])}, {ev['speed']:.1f} m/s, on target"
+    if ev["kind"] == "cross":
+        head = f"{who(ev['team'])} {ev['role']} - cross from ({ev['kick_own'][0]:.1f}, {ev['kick_own'][1]:.1f})"
+        if not ev["struck"]:
+            return head + ": ball not struck"
+        other = "home" if ev["team"] == "away" else "away"
+        reach = {"teammate": "teammate reached it", "opponent": f"intercepted by Team {team_letter(other)}",
+                 "none": "nobody reached it"}[ev["next_touch"]]
+        goal = f", goal for Team {team_letter(ev['goal'])}" if ev["goal"] else ""
+        return (f"{head}: ball to ({ev['end_own'][0]:.1f}, {ev['end_own'][1]:.1f}), {ev['target_dist']:.1f} m from the "
+                f"target, {reach}{goal}")
     bh = f"behind in {ev['behind_s']:.1f} s" if ev["behind_s"] is not None else "did not get behind"
     return (f"{who(ev['team'])} {ev['role']} - orbit: {side_text(ev)}, {bh}" +
             (", lost the ball" if ev["lost"] else ""))
@@ -507,6 +640,8 @@ def build_clips(ev: dict, sim0: float, sim1: float, lo: float, hi: float) -> lis
     common = {"trail_s": 5.0}
     if ev["kind"] == "orbit":   # the line ball -> own goal belongs to the orbit story, not to goals and shots
         common["guard"] = {"own_goal_x": own_goal_world_x(team)}
+    if ev["kind"] == "cross":   # the line ball -> cross target
+        common["target"] = [round(ev["target_w"][0], 3), round(ev["target_w"][1], 3)]
     if focus:
         common["focus_robot"] = focus
     clips = []
@@ -522,7 +657,21 @@ def build_clips(ev: dict, sim0: float, sim1: float, lo: float, hi: float) -> lis
         clips.append({"angle": angle, "shot": shot, "speed": speed, "frames": frames, "dur": frames / FPS,
                       "t0": shot["t0"], "t1": shot["t1"]})
 
-    if ev["kind"] == "orbit":
+    if ev["kind"] == "cross":
+        tx, ty = ev["target_w"]
+        sk = ev.get("sim_k", sim0)   # the strike (the end of the stretch when the ball was not struck)
+        span = math.hypot(tx - bx, ty - by)
+        wide = {"type": "free", "lookat": [(bx + tx) / 2, (by + ty) / 2, 0.0], "distance": max(9.0, 0.9 * span + 6.0),
+                "azimuth": az, "elevation": -65.0}
+        add("wide", sim0 - CROSS_PRE, sk + CROSS_POST, 1.0, wide)
+        side_az = -90.0 if by >= 0 else 90.0   # from the touchline the kicker is nearer to, looking inwards
+        close = {"type": "track", "body": focus, "distance": 2.0, "azimuth": side_az, "elevation": -20.0}
+        add("close-up 0.5x", sk - 1.5, sk + 1.0, 0.5, close)
+        follow = {"type": "track", "body": "soccer_ball", "distance": 6.0, "azimuth": side_az, "elevation": -40.0}
+        add("ball follow", sk, sk + 3.0, 1.0, follow)
+        behind = {"type": "behind", "robot": focus, "distance": 2.5, "elevation": -10.0, "height": 0.8}
+        add("behind the kicker", sk - 1.5, sk + 2.0, 1.0, behind)
+    elif ev["kind"] == "orbit":
         rx, ry = ev["robot_w0"]
         mid = [(bx + rx) / 2, (by + ry) / 2, 0.0]
         wide = {"type": "free", "lookat": mid, "distance": 10.0, "azimuth": az, "elevation": -70.0}
@@ -601,10 +750,16 @@ def overlay_clip(src: Path, start: float, dur: float, out: Path, label: str, eve
     plan: it stops over a stoppage), event text and angle name at the bottom."""
     f = f"fontfile='{sbs.esc_path(FONT)}':" if FONT else ""
     k = out.stem
+    # long event texts (crosses) go on two lines, one drawtext each: a newline inside one drawtext with
+    # expansion=none is drawn as a box glyph
+    lines = textwrap.wrap(event, 66) or [""]
     txt = lambda name, text: textfile(tmp, f"{k}.{name}", text)
+    ev = ",".join(
+        f"drawtext={f}textfile='{txt(f'event{j}', ln)}':x=(w-text_w)/2:y=h-102-{44 * (len(lines) - 1 - j)}:"
+        f"fontsize=30:{BOX}:expansion=none" for j, ln in enumerate(lines))
     flt = (f"drawtext={f}textfile='{txt('label', label)}':x=14:y=14:fontsize=30:{BOX}:expansion=none,"
            f"{clock_filters(plan, speed, f, k, tmp)},"
-           f"drawtext={f}textfile='{txt('event', event)}':x=(w-text_w)/2:y=h-text_h-62:fontsize=30:{BOX}:expansion=none,"
+           f"{ev},"
            f"drawtext={f}textfile='{txt('angle', angle)}':x=(w-text_w)/2:y=h-text_h-14:fontsize=26:{BOX}:expansion=none")
     ffmpeg("-ss", f"{start:.4f}", "-t", f"{dur:.4f}", "-i", str(src), "-vf", flt, *ENC, str(out))
 
@@ -702,6 +857,41 @@ def headline_lines(base: dict, var: dict, a_name: str) -> list[str]:
     return head + rows
 
 
+def cross_cells(st: dict) -> list[tuple[str, str]]:
+    n = st["struck"]
+    return [("crosses", f"{st['crosses']}"), ("struck", f"{n}"),
+            ("median m from target", fmt(st["target_dist_median_m"], "{:.1f}")),
+            ("reached by teammate %", frac_cell(st["teammate_pct"], st["teammate_k"], n)),
+            ("intercepted by opp. %", frac_cell(st["opponent_pct"], st["opponent_k"], n)),
+            ("goals within 8 s", f"{st['goals_8s']}"), ("goals in the match", f"{st['goals']}")]
+
+
+def cross_table_lines(matches: list[dict], a_name: str) -> list[str]:
+    cols = []
+    for m in matches:
+        cols.append((f"M{m['n']} A ({a_name})", cross_cells(m["cross_stats"]["home"])))
+        cols.append((f"M{m['n']} B ({m['b_name']})", cross_cells(m["cross_stats"]["away"])))
+    w0 = max(len(lbl) for lbl, _ in cols[0][1]) + 2
+    cw = max(max(len(c[0]) for c in cols), 10) + 2
+    lines = ["".ljust(w0) + "".join(c[0].rjust(cw) for c in cols)]
+    for i, (lbl, _) in enumerate(cols[0][1]):
+        lines.append(lbl.ljust(w0) + "".join(c[1][i][1].rjust(cw) for c in cols))
+    return lines
+
+
+def match_card_lines(m: dict, a_name: str) -> list[str]:
+    """Final score and every goal (match clock, scorer) of one match."""
+    sc_ = m["rows"][-1]["score"]
+    lines = [f"Score: Team A ({a_name}) {sc_['home']} - {sc_['away']} Team B ({m['b_name']})"]
+    for g in m["goals"]:
+        who = a_name if g["team"] == "home" else m["b_name"]
+        lines.append(f"  {int(g['t0'] // 60):02d}:{int(g['t0'] % 60):02d}  Team {team_letter(g['team'])} ({who}) "
+                     f"scores, {g['score']}")
+    if not m["goals"]:
+        lines.append("  no goals")
+    return lines
+
+
 # ---- orchestration ------------------------------------------------------------------------------------------------
 def container_state_dir(prefix: Path, workspaces: Path) -> str:
     return ba.container_path(Path(str(prefix) + ".state"), workspaces)
@@ -737,7 +927,10 @@ def load_match(n: int, prefix: Path, label: str, a_name: str, b_name: str, kind:
         raise SystemExit(f"{prefix}: {problem}; the highlights would be cut from the wrong moments")
     sims = rows_sim_times(rows, sl.first, sl.last, sl.sim_of_wall)
     orbits, goals, shots = detect_orbits(rows), detect_goals(rows), detect_shots(rows)
-    if getattr(a, "orbits_only", False):
+    crosses = detect_crosses(rows)
+    if getattr(a, "crosses", False):
+        chosen = select_crosses(crosses, goals, a.max_crosses, not a.no_goals)
+    elif getattr(a, "orbits_only", False):
         # only the variable team's striker orbits with a clear side: the behaviour a striker-orbit change is about
         mine = [o for o in orbits if o["team"] == "away" and is_striker_orbit(o) and o["side"] != "none"]
         chosen = select_highlights(mine, [], [], kind, 0, a.max_orbits)
@@ -748,12 +941,15 @@ def load_match(n: int, prefix: Path, label: str, a_name: str, b_name: str, kind:
         meta = json.loads(Path(str(prefix) + ".json").read_text()).get("meta", {})
     except (OSError, ValueError):
         pass
-    for lst in (orbits, goals, shots):
+    for lst in (orbits, goals, shots, crosses):
         for e in lst:
             e["sim0"], e["sim1"] = event_sims(e, sims)
+    for e in crosses:
+        e["sim_k"] = sims[e["strike_i"]] if e["struck"] else e["sim1"]
     return {"n": n, "prefix": prefix, "label": label, "a_name": a_name, "b_name": b_name, "kind": kind, "rows": rows,
-            "sl": sl, "sims": sims, "segs": match_segments(rows, sims), "orbits": orbits, "goals": goals, "shots": shots, "chosen": chosen,
-            "stats": match_stats(rows, orbits, goals, shots), "meta": meta}
+            "sl": sl, "sims": sims, "segs": match_segments(rows, sims), "orbits": orbits, "goals": goals, "shots": shots, "crosses": crosses,
+            "chosen": chosen, "stats": match_stats(rows, orbits, goals, shots),
+            "cross_stats": cross_stats(crosses, goals), "meta": meta}
 
 
 def plan_clips(m: dict) -> None:
@@ -807,10 +1003,23 @@ def summary_md(matches: list[dict], a_name: str, args) -> str:
         out.append(f"- {name} ({m['meta'].get('half_minutes', '?')} min halves, "
                    f"seed {m['meta'].get('seed', '?')}, {m['meta'].get('home_brain', '?')} vs "
                    f"{m['meta'].get('away_brain', '?')})")
-    out += ["", "## Stats", "", "```"] + stats_table_lines(matches, a_name) + ["```", ""]
+    if getattr(args, "crosses", False):
+        out += ["", "## Cross stats", "", "```"] + cross_table_lines(matches, a_name) + ["```", ""]
+        out += ["Cross target (kicker's own frame): (%.2f, 0). Reached / intercepted: nearest other robot within %.1f m "
+                "of the ball within %.0f s of the strike; the percentages are over the struck crosses." %
+                (CROSS_TARGET[0], CROSS_REACH_DIST, CROSS_REACH_S), "", "## Crosses", ""]
+        for m in matches:
+            out += [f"### {m['label']}", "", "| match clock | sim time | cross |", "|---|---|---|"]
+            for c in m["crosses"]:
+                out.append(f"| {int(c['t0'] // 60):02d}:{int(c['t0'] % 60):02d} | {c['sim0']:.1f} | "
+                           f"{event_text(c, a_name, m['b_name'])} |")
+            out.append("")
+        out += ["## Match", ""] + [f"- {ln.strip()}" for m in matches for ln in match_card_lines(m, a_name)] + [""]
+    else:
+        out += ["", "## Stats", "", "```"] + stats_table_lines(matches, a_name) + ["```", ""]
     base = next((m for m in matches if m["kind"] == "baseline"), None)
     var = next((m for m in matches if m["kind"] != "baseline"), None)
-    if base and var:
+    if base and var and not getattr(args, "crosses", False):
         out += ["## Team B: baseline vs change (team A is the control)", "", "```"] + headline_lines(base, var, a_name) \
             + ["```", ""]
     out += ["## Highlights", ""]
@@ -833,7 +1042,8 @@ def events_json(matches: list[dict]) -> dict:
         return {k: v for k, v in e.items() if k not in ("clips",)}
     return {f"match{m['n']}": {"label": m["label"], "kind": m["kind"], "stats": m["stats"],
                                "orbits": [clean(e) for e in m["orbits"]], "goals": [clean(e) for e in m["goals"]],
-                               "shots": [clean(e) for e in m["shots"]],
+                               "shots": [clean(e) for e in m["shots"]], "crosses": [clean(e) for e in m["crosses"]],
+                               "cross_stats": m["cross_stats"],
                                "selected": [{"kind": h["kind"], "t0": h["t0"], "sim0": h["sim0"], "text": h["text"],
                                              "angles": [c["angle"] for c in h["clips"]]} for h in m["chosen"]]}
             for m in matches}
@@ -854,6 +1064,10 @@ def main() -> int:
     ap.add_argument("--no-full", action="store_true", help="skip the full-match renders")
     ap.add_argument("--orbits-only", action="store_true",
                     help="reel of team B's striker orbits with a clear side only (no goals or shots)")
+    ap.add_argument("--crosses", action="store_true",
+                    help="reel of the `cross` decisions of any team (plus goals), cross stats cards; works on one match")
+    ap.add_argument("--max-crosses", type=int, default=10, help="with --crosses: cap (struck crosses first)")
+    ap.add_argument("--no-goals", action="store_true", help="with --crosses: leave the goals out of the reel")
     ap.add_argument("--title", default="Brain comparison in full matches")
     args = ap.parse_args()
     workspaces = ba.workspaces_root()
@@ -872,17 +1086,17 @@ def main() -> int:
         matches.append(load_match(n, resolve_prefix(stem), label, args.a_name, b_name, kind, args))
         m = matches[-1]
         log(f"match {n}: {len(m['rows'])} rows, {len(m['orbits'])} orbit moments, {len(m['goals'])} goals, "
-            f"{len(m['shots'])} shots")
+            f"{len(m['shots'])} shots, {len(m['crosses'])} crosses")
     for m in matches:
         plan_clips(m)
     budget = args.max_minutes * 60 - 40  # the cards
     while sum(reel_seconds(m["chosen"]) for m in matches) > budget:
-        orbs = [(h.get("score", 0), m, h) for m in matches for h in m["chosen"] if h["kind"] == "orbit"]
+        orbs = [(h.get("score", 0), m, h) for m in matches for h in m["chosen"] if h["kind"] in ("orbit", "cross")]
         if not orbs:
             break
         _, m, h = min(orbs, key=lambda x: x[0])
         m["chosen"].remove(h)
-        log(f"reel over {args.max_minutes} min: dropped the orbit at {h['t0']:.0f} s of match {m['n']}")
+        log(f"reel over {args.max_minutes} min: dropped the {h['kind']} at {h['t0']:.0f} s of match {m['n']}")
 
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -891,21 +1105,37 @@ def main() -> int:
         card_png([(args.title, 56, "white"), ("", 20, "white")] +
                  [(m["label"], 36, "#9ad1ff") for m in matches] +
                  [("", 20, "white"), ("Team A = control, team B = the brain under test", 30, "#cccccc"),
-                  ("Same seed, 2 halves per match; highlights: orbits, goals, shots", 30, "#cccccc")],
+                  ("Same seed, 2 halves per match; highlights: " +
+                   ("cross kicks (magenta line: ball to the cross target), goals" if args.crosses else
+                    "orbits, goals, shots"), 30, "#cccccc")],
                  cards / "title.png", tmp)
         card_clip(cards / "title.png", 3.0, title)
         segs.append(title)
         for m in matches:
             segs += render_match(m, work, out, workspaces, tmp, not args.no_full)
         # stats cards
-        card_png([("Stats per match and team", 40, "white"), ("", 10, "white")] +
-                 [(ln, 20, "white") for ln in stats_table_lines(matches, args.a_name)], cards / "stats_table.png", tmp,
-                 mono=True)
-        card_clip(cards / "stats_table.png", 6.0, work / "stats_table.mp4")
-        segs.append(work / "stats_table.mp4")
+        if args.crosses:
+            card_png([("Cross kicks per team", 40, "white"), ("", 10, "white")] +
+                     [(ln, 24, "white") for ln in cross_table_lines(matches, args.a_name)] +
+                     [("", 12, "white"), ("Percentages over the struck crosses; 'reached' = nearest other robot within "
+                                          "0.5 m of the ball in 4 s.", 20, "#f2c14e")],
+                     cards / "stats_table.png", tmp, mono=True)
+            card_clip(cards / "stats_table.png", 6.0, work / "stats_table.mp4")
+            segs.append(work / "stats_table.mp4")
+            for m in matches:
+                card_png([(f"Match {m['n']}: {m['label']}", 34, "#9ad1ff"), ("", 10, "white")] +
+                         [(ln, 28, "white") for ln in match_card_lines(m, args.a_name)], cards / f"match{m['n']}.png", tmp)
+                card_clip(cards / f"match{m['n']}.png", 4.0, work / f"match{m['n']}_card.mp4")
+                segs.append(work / f"match{m['n']}_card.mp4")
+        else:
+            card_png([("Stats per match and team", 40, "white"), ("", 10, "white")] +
+                     [(ln, 20, "white") for ln in stats_table_lines(matches, args.a_name)], cards / "stats_table.png",
+                     tmp, mono=True)
+            card_clip(cards / "stats_table.png", 6.0, work / "stats_table.mp4")
+            segs.append(work / "stats_table.mp4")
         base = next((m for m in matches if m["kind"] == "baseline"), None)
         var = next((m for m in matches if m["kind"] != "baseline"), None)
-        if base and var:
+        if base and var and not args.crosses:
             card_png([(f"Team B: {base['b_name']} vs {var['b_name']}", 44, "white"),
                       ("team A (same brain both matches) is the control", 26, "#9ad1ff"), ("", 10, "white")] +
                      [(ln, 22, "white") for ln in headline_lines(base, var, args.a_name)] +
