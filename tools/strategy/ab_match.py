@@ -220,6 +220,11 @@ def start_referee(a, out_dir: Path, tag: str) -> None:
         bg(f"python3 {GC_UI}/pose_reporter.py --target 127.0.0.1 --team-id {ids[team]} "
            f"--player-id {pid} --robot-name {name} --suffix /{name} --print-every 60",
            out_dir / f"{tag}.pose_{name}.log", 100, overlay=brain)
+    if a.viewer and not a.no_layout and os.environ.get("DISPLAY"):
+        # the 3D viewer beside the referee panels (as `./robocup_sim up` does)
+        f = open(out_dir / f"{tag}.layout.log", "w")
+        PROCS.append(subprocess.Popen([sys.executable, str(ROOT / "tools/viewer_layout.py")], cwd=ROOT, stdout=f,
+                                      stderr=subprocess.STDOUT, start_new_session=True))
 
 
 def quick_place(a) -> None:
@@ -420,7 +425,10 @@ def main() -> None:
                          "a team left out has no robots (A=goal_keeper: the keeper alone)")
     ap.add_argument("--half-minutes", type=float, default=10.0)
     ap.add_argument("--matches", type=int, default=1)
-    ap.add_argument("--viewer", action="store_true", help="open the MuJoCo window (needs a display)")
+    ap.add_argument("--viewer", action="store_true",
+                    help="open the MuJoCo window (needs a display), arranged beside the referee panels")
+    ap.add_argument("--no-layout", action="store_true",
+                    help="with --viewer: leave the windows where they open (no tools/viewer_layout.py)")
     ap.add_argument("--brain-a", type=Path, required=True, help="team A (home) brain workspace (built)")
     ap.add_argument("--brain-b", type=Path, default=None, help="team B (away) brain workspace (default: --brain-a)")
     ap.add_argument("--brain-config", type=Path, default=None, metavar="FILE",
