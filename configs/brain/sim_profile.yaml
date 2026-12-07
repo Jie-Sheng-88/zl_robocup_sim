@@ -15,6 +15,9 @@ brain_node:
       multi_instance: true
     game:
       number_of_players: 3
+      # The sim's pitch (goals at x = +-7.02): without this a brain plays on its own default, e.g. a 22 m
+      # field, and its keeper stands 2-3 m behind the sim's goal line. This layer is the last, so it wins.
+      field_type: "adult_size"
     RLVisionKick:
       enableAutoVisualKick: true
       autoVisualKickEnableDistMin: 0.4
