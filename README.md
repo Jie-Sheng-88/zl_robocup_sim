@@ -163,13 +163,15 @@ Prerequisites:
   `ZL_WORKSPACES` (default: this repository's parent directory; `ZL_BRAIN_WS` picks the default brain).
 
 ```bash
-docker/sim.sh up        # image, container and builds as needed, then 3v3 up, standup and the window layout
-# set PLAYING in the referee panel (right-hand side, http://127.0.0.1:8090)
+docker/sim.sh up        # image, container and builds as needed, 3v3 up, standup, window layout, and kickoff:
+                        # the robots are placed on their kickoff spots and the match starts (PLAYING)
 docker/sim.sh down      # stop the run (--stop also removes the container)
 ```
 
-`up` options: `--players 1|2|3` (robots a side, default 3), `--robots "robot_01 robot_04"`, `--no-standup`,
-`--no-layout`; anything else goes to `robocup_sim up` (e.g. `--headless`, `--ball-source yolo`). The steps it runs
+`up` options: `--players 1|2|3` (robots a side, default 3; 1 = the strikers robot_02 and robot_05),
+`--robots "robot_01 robot_04"`, `--no-standup`, `--no-layout`, `--no-play` (wait in INITIAL; start from the referee
+panel, http://127.0.0.1:8090), `--no-quick` (kick off with READY -> SET -> PLAYING, the robots walking to their spots,
+instead of placing them; also `./robocup_sim kickoff [--no-quick]`); anything else goes to `robocup_sim up` (e.g. `--headless`, `--ball-source yolo`). The steps it runs
 can also be run one by one:
 
 ```bash
@@ -179,6 +181,7 @@ docker/sim.sh build-brain ../<brain_ws>  # build a brain workspace (incremental)
 docker/sim.sh build                      # build this repository (writes inventory.local.yaml)
 docker/sim.sh sim up --role all --robots "robot_01 robot_02 robot_03 robot_04 robot_05 robot_06"
 docker/sim.sh sim standup
+docker/sim.sh sim kickoff                # robots onto their kickoff spots, then PLAYING
 python3 tools/viewer_layout.py           # on the host: viewer top-left, match manager under it, referee panel right
 docker/sim.sh sim down
 docker/sim.sh stop                       # remove the container
@@ -429,8 +432,13 @@ ros2 run domain_bridge domain_bridge "$PWD/$RUN/bridge/domain_bridge.yaml"
 
 ```bash
 source install/setup.bash
-# GC：域 100
+# GC：域 100。brain 工作区自带接收节点（install/brain/lib/brain/game_controller_node）时用它，
+# 使 /soccer/game_controller 用 brain 自己的消息定义（与本仓 HL v12 消息布局不同，混用则 brain 丢弃全部裁判包）：
+#   source <brain_ws>/install/setup.bash
+#   ROS_DOMAIN_ID=100 ros2 run brain game_controller_node --ros-args -p port:=3838 -p enable_ip_white_list:=false
+# 否则用本仓内置 HL v12 节点：
 ROS_DOMAIN_ID=100 ros2 launch game_controller launch.py
+# match manager 同样叠加 source 该 brain 工作区，以其消息解码 /soccer/game_controller
 # match manager：域 10，面板 :8092
 ROS_DOMAIN_ID=10 python3 referee_ui/app/match_manager.py \
   --robots robot_01 robot_02 robot_03 --our-side a \
