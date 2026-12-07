@@ -520,11 +520,16 @@ def role_match(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
     teams = {str(r.get("team", "A")).upper() for r in robots}
     our = "A" if "A" in teams else "B"
     opp = "B" if our == "A" else "A"
-    mm = ROOT / "referee_ui/app/match_manager.py"
+    mm = ROOT / "tools/match_manager.py"
     if mm.is_file():
         env10 = shell_env(xml, int((inv.get("domains") or {}).get("internal", 10)), run_dir)
         names = " ".join(r["name"] for r in robots)
+        # 显式传 roster 的 team 字段：不等人数/非 A 在前的名单时，match_manager
+        # 的“名单对半”会把队伍分错，进而把出界发球方整队判反。
+        team_map = " ".join(
+            f"{r['name']}:{str(r.get('team', 'A')).upper()}" for r in robots)
         cmd = (f"python3 {shlex.quote(str(mm))} --robots {names} "
+               f"--team-map {team_map} "
                f"--our-side {our.lower()} --referee-url http://127.0.0.1:8090")
         spawn(pids, "match_manager", source_command([ROS_SETUP, new_setup], cmd),
               run_dir / "logs/match_manager.log", env10)

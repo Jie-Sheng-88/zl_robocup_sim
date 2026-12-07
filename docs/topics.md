@@ -12,6 +12,7 @@
 | `/<r>/imu/nav_all` | yesense_interface/NavAll | sim → zl |
 | `/<r>/camera/{color,depth}/...` | sensor_msgs | sim（默认关闭） |
 | `/sim/ball_pose`、`/sim/ball_twist` | geometry_msgs | sim |
+| `/sim/ball_contact` | std_msgs/String（JSON） | sim → match |
 | `/sim/goal_team_a`、`/sim/goal_team_b` | geometry_msgs/Point | sim |
 | `/sim/set_ball_pose`、`/sim/set_ball_twist` | geometry_msgs | match → sim |
 | `/reload_robot_0N`、`/reload_all_robot`、`/reset_robot_0N`、`/reset_ball` | std_srvs/Trigger | 工具 → sim |
@@ -39,7 +40,7 @@
 | `/<r>/perception/ball` | robot_interfaces/Ball | 基座系球 |
 | `/<r>/perception/target_point` | geometry_msgs/Point | 基座系球 |
 | `/<r>/perception/target_destination` | geometry_msgs/Point | 基座系进攻球门 |
-| `/<r>/perception/target_goal_normal` | geometry_msgs/Vector3 | 基座系进攻方向 |
+| `/<r>/perception/target_goal_normal` | geometry_msgs/Vector3 | 基座系门外法线（从门内指向场内；`goal_dir = atan2(-n_y, -n_x)`） |
 
 ## 比赛（域 100，经桥到 10）
 

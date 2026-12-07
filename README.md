@@ -63,9 +63,11 @@ src/robocup_sim_bridge/             GT + 逐机踢球感知中继（sim_relay_no
 src/robocup_sim_bringup/            sim / relay launch
 src/third_party/zl_interfaces/      robot_interfaces / yesense_interface 冻结快照
 src/vendor_robocup_demo/            game_controller + 消息包
-referee_ui/                         独立裁判 Web UI + match manager（边裁/摆球）
-configs/                            sim / brain / DDS 配置与模板
+referee_ui -> ../robocup_launcher/referee_ui   独立裁判 Web UI（共享外部仓）
+tools/match_manager.py              边裁/摆球（本仓专用扩展）
+tools/pose_reporter.py              实机位姿上报（本仓专用扩展）
 tools/standup.py                    ready→reload→walk 立起机器人
+configs/                            sim / brain / DDS 配置与模板
 docs/                               架构、话题契约、部署说明
 runtime/                            运行时生成物（gitignore）
 ```
@@ -75,8 +77,9 @@ runtime/                            运行时生成物（gitignore）
 
 注意：`src/third_party/zl_interfaces/README.md` 与 `referee_ui` 的部分 docstring
 保留了上游工作区的脚本路径（如 `scripts/joint_test/`、`scripts/ref/`），这些脚本
-不在本仓；本仓对应功能已由 `robocup_sim`、`tools/standup.py` 和 `referee_ui/app/`
-提供。
+不在本仓；本仓对应功能已由 `robocup_sim`、`tools/standup.py` 和 `tools/` 提供。
+`referee_ui/` 现在是指向 `../robocup_launcher/referee_ui`（独立 git 仓）的软链接；
+`match_manager.py`、`pose_reporter.py` 是本仓专用扩展，放在 `tools/`。
 
 ## 快速开始（单机、A 队 3 台）
 
@@ -185,7 +188,7 @@ cd robocup_sim
 | GT、感知中继 | `src/robocup_sim_bridge/src/sim_relay_node.cpp` |
 | 六机模型 / 球场 / 网格 | `src/robot_assets/`（生成器在 `utils/`） |
 | launch | `src/robocup_sim_bringup/launch/` |
-| 裁判面板 / 边裁 / 摆球 | `referee_ui/app/` |
+| 裁判面板 / 边裁 / 摆球 | `referee_ui/app/`（共享仓）、`tools/match_manager.py` |
 | CLI、roster/inventory 解析 | `robocup_sim` |
 | 话题契约 | [docs/topics.md](docs/topics.md) |
 | 架构与部署 | [docs/architecture.md](docs/architecture.md)、[docs/deployment.md](docs/deployment.md) |
@@ -305,16 +308,19 @@ source install/setup.bash
 # GC：域 100
 ROS_DOMAIN_ID=100 ros2 launch game_controller launch.py
 # match manager：域 10，面板 :8092
-ROS_DOMAIN_ID=10 python3 referee_ui/app/match_manager.py \
-  --robots robot_01 robot_02 robot_03 --our-side a \
+# --team-map 显式指定队伍；`./robocup_sim up` 会自动从 roster.yaml 传入。
+# 出界判罚优先用 sim 的 /sim/ball_contact 真实接触事件（缺失时回退邻近启发式）。
+ROS_DOMAIN_ID=10 python3 tools/match_manager.py \
+  --robots robot_01 robot_02 robot_03 \
+  --team-map robot_01:A robot_02:A robot_03:A --our-side a \
   --referee-url http://127.0.0.1:8090
 # 裁判 Web UI：不依赖 ROS，页面 :8090
 python3 referee_ui/app/gc_ui.py --target 127.0.0.1 \
   --team-id 29 --opponent-team-id 30 --players-per-team 3
 ```
 
-`--role sim` 默认顺带启动 match，`--no-match` 可关闭；`match_manager.py` / `gc_ui.py`
-不存在时对应进程会被跳过。
+`--role sim` 默认顺带启动 match，`--no-match` 可关闭；`tools/match_manager.py` /
+`referee_ui/app/gc_ui.py` 不存在时对应进程会被跳过。
 
 ### `up --role brain`
 

@@ -6,7 +6,7 @@
     RPSE1 {"v":1,"team":29,"player":1,"robot":"","seq":321,
            "x":1.234,"y":-0.567,"theta":0.891,
            "age_ms":70,"stamp":1761.23,
-           "field":[14.0,8.5,2.1,2.6,1.5,3.0,5.8,1.0,4.0],
+           "field":[22.0,14.0,2.5,2.6,2.0,3.5,7.0,1.0,5.0],
            "ball":{"x":2.1,"y":0.3,"age_ms":120}}
 
 两种用法:
@@ -88,14 +88,14 @@ def _as_float(value, default: float) -> float:
 
 
 def _as_field(value) -> list | None:
-    """9 元场地参数（length/width/penaltyDist/goalWidth/circle/...）；非法返回 None。"""
+    """前 9 元兼容旧版，后 6 元为线宽/球门深高/角弧/点直径/缓冲区参数（length/width/penaltyDist/goalWidth/circle/...）；非法返回 None。"""
     if not isinstance(value, (list, tuple)) or len(value) < 9:
         return None
     try:
-        vals = [float(v) for v in value[:9]]
+        vals = [float(v) for v in value[:15]]
     except (TypeError, ValueError):
         return None
-    if not all(math.isfinite(v) and v > 0 for v in vals[:2]):
+    if not all(math.isfinite(v) for v in vals) or not all(v > 0 for v in vals[:2]):
         return None
     return vals
 
