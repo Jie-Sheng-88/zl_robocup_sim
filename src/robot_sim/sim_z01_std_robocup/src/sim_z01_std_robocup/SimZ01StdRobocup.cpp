@@ -111,6 +111,25 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
                       msg->data.c_str());
         }
       });
+  // State log for offline replay: "start <absolute dir>" / "stop". Only sets a request; the physics thread does it.
+  statelog_sub_ = master_node_->create_subscription<std_msgs::msg::String>(
+      "/sim/statelog", 10, [this](const std_msgs::msg::String::SharedPtr msg) {
+        std::istringstream in(msg->data);
+        std::string cmd, dir;
+        in >> cmd;
+        std::getline(in >> std::ws, dir);
+        while (!dir.empty() && (dir.back() == ' ' || dir.back() == '\r')) dir.pop_back();
+        if (cmd == "start" && !dir.empty() && dir[0] == '/') {
+          RCLCPP_INFO(master_node_->get_logger(), "statelog start %s", dir.c_str());
+          RequestStateLogStart(dir);
+        } else if (cmd == "stop") {
+          RCLCPP_INFO(master_node_->get_logger(), "statelog stop");
+          RequestStateLogStop();
+        } else {
+          RCLCPP_WARN(master_node_->get_logger(),
+                      "/sim/statelog: expected 'start <absolute dir>' or 'stop', got '%s'", msg->data.c_str());
+        }
+      });
   // Window camera: "lookat_x lookat_y lookat_z distance azimuth elevation" (free) or
   // "track <robot 1-6> distance azimuth elevation".
   view_sub_ = master_node_->create_subscription<std_msgs::msg::String>(
@@ -235,6 +254,12 @@ void SimZ01StdRobocup::DeclareParameters() {
   min_teammate_distance_ =
       master_node_->declare_parameter<double>("min_teammate_distance", 1.0);
   spawn_max_attempts_ = master_node_->declare_parameter<int>("spawn_max_attempts", 50);
+  spawn_seed_ = master_node_->declare_parameter<std::int64_t>("spawn_seed", 0);
+  if (spawn_seed_ > 0) {
+    rng_.seed(static_cast<std::mt19937::result_type>(spawn_seed_));
+  }
+  RCLCPP_INFO(master_node_->get_logger(), "spawn_seed = %ld (%s)", static_cast<long>(spawn_seed_),
+              spawn_seed_ > 0 ? "deterministic" : "random");
   initial_joint_positions_ = master_node_->declare_parameter<std::vector<double>>(
       "initial_joint_positions", std::vector<double>{});
 
@@ -505,6 +530,20 @@ void SimZ01StdRobocup::ExchangeMessages(double sync_sim) {
 }
 
 void SimZ01StdRobocup::Cleanup() { interface_ready_ = false; }
+
+std::string SimZ01StdRobocup::StateLogMetaJson() const {
+  std::ostringstream out;
+  out << "\"robots\": [";
+  for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
+    const int id = robots_[i]->base_body_id();
+    const char* name = (m_ != nullptr && id >= 0) ? mj_id2name(m_, mjOBJ_BODY, id) : nullptr;
+    out << (i == 0 ? "" : ", ") << "{\"name\": \"robot_0" << (i + 1) << "\", \"body\": \""
+        << (name != nullptr ? name : "") << "\", \"index\": " << id << ", \"team\": " << robots_[i]->team()
+        << ", \"active\": " << (robots_[i]->active() ? "true" : "false") << "}";
+  }
+  out << "], \"ball\": {\"body\": \"soccer_ball\", \"index\": " << ball_body_id_ << "}";
+  return out.str();
+}
 
 // ---------------------------------------------------------------- 场景查表
 

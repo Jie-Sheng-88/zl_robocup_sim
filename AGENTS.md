@@ -105,3 +105,30 @@ brain; `docker/sim.sh down` stops it.
 - **Field size:** the sim gives the brains `adult_size` itself, so don't edit the brain's local config for it.
 - **Game controller:** brains with the newer GameController messages need their own receiver. `up` runs the brain
   workspace's `game_controller_node` itself.
+
+## Testing a brain PR in full matches
+
+When the user asks to test a PR in matches (not in a scenario), do the checkout and build of steps 1 and 2 above, then:
+
+```bash
+python3 tools/strategy/match_compare.py --main $WS/<brain>_main --pr $WS/<brain>_pr<N> --main-label main \
+  --pr-label "PR #<N>" --seed 7 --half-minutes 2.5 --out results/match_compare/pr<N>
+```
+
+Match 1 is main against main, match 2 is main (team A, the control) against the PR (team B); same seed, 2 x 2.5 minutes,
+`--quick`. It takes about 15 to 25 minutes in all. The output folder has `highlights.mp4` (orbit moments, goals and
+shots from several camera angles, then stats cards), `match1_full.mp4` and `match2_full.mp4` (the whole match, wide),
+`summary.md` (stats and highlight list) and `events.json`. `--skip-matches` reruns only the highlights on matches already
+there; `--max-orbits`, `--max-minutes`, `--no-full` go to `highlights.py`.
+
+Check frames of the wide, close-up and behind clips and a stats card before reporting (own goal at the bottom of the
+wide shot, overlay text readable). Report the stats table and say plainly when the PR's orbit behaviour does not show up.
+
+Gotchas:
+- Each match writes a state log into the output folder; its `model.mjb` is about 180 MB per match. Delete
+  `match*_1.state/` when done.
+- `sim_replay` renders through a hidden GLFW window, so it needs `DISPLAY` in the container (`docker/sim.sh` forwards
+  the host's; start the container with it set). The matches themselves run headless.
+- The matches diverge even on one seed, so judge the stats together with the highlights, and treat a few orbit moments
+  per match as a small sample.
+- The tool aborts if the brain processes seen during a match come from the wrong workspaces. The sim is down afterwards.

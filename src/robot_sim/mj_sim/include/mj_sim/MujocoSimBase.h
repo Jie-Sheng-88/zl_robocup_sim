@@ -4,6 +4,8 @@
 
 #include <mujoco/mujoco.h>
 
+#include <atomic>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -119,6 +121,16 @@ class MujocoSimBase {
     // 把机器人恢复到可重复的初始位姿。只置位原子标志，不在调用线程碰 mjData。
     void RequestReset() { external_reset_requested_.store(true); }
 
+    // State log for offline replay (works headless too). Only sets a request; the physics thread creates the
+    // directory and opens/closes the files. Layout of <dir>:
+    //   model.mjb   the live model (mj_saveModel)
+    //   meta.json   {"nq","nbody","timestep","log_hz", + StateLogMetaJson() fragment}
+    //   state.bin   little-endian: char[4] "ZLST", uint32 version (=1), int32 nq, then records of
+    //               double sim_time, double wall_time (unix seconds), double qpos[nq]
+    // A record is written right after mj_step on a fixed 1/30 s sim-time schedule (first one right at start).
+    void RequestStateLogStart(const std::string& dir);
+    void RequestStateLogStop();
+
   protected:
     // 判定是否使用无窗口模式：ZL_ROBOT_HEADLESS 显式开关优先，未设置时
     // 在 WSL2（/proc/version 含 microsoft）上默认启用。
@@ -143,6 +155,8 @@ class MujocoSimBase {
     virtual void InitCamera() {}
     virtual void Cleanup() {}
     virtual void RecordData() {}
+    // Extra members for meta.json, as the inside of a JSON object (no braces).
+    virtual std::string StateLogMetaJson() const { return ""; }
 
     std::string xml_path;
     // MuJoCo 原始模型和运行时数据指针。由基类创建和释放，派生类只使用不拥有。
@@ -178,6 +192,20 @@ class MujocoSimBase {
     // LoadOnRenderThread 依据 XML vis/global realtime 选出的档位。
     void ApplyPostLoadOptions();
 
+    // ---- state log (physics thread only, except the request fields) ----
+    void ServiceStateLog();
+    void StateLogOpen(const std::string& dir);
+    void StateLogClose();
+    void StateLogRecord();
+    std::mutex statelog_req_mtx_;
+    std::string statelog_req_dir_;
+    std::atomic<int> statelog_req_{0};  // 0 none, 1 start, 2 stop
+    std::FILE* statelog_fp_{nullptr};
+    std::string statelog_dir_;
+    int statelog_nq_{0};
+    double statelog_next_t_{-1.0};
+    long statelog_count_{0};
+
     bool running_;
     // 无窗口模式：没有渲染线程，物理循环跑在主线程。
     bool headless_{false};
@@ -188,6 +216,9 @@ class MujocoSimBase {
     bool StepAndRecord() {
         // 单步推进 MuJoCo 物理。RecordData 默认关闭，由派生类按需要启用。
         mj_step(m_, d_);
+        if (statelog_fp_ != nullptr) {
+            StateLogRecord();
+        }
         // if (is_record_) {
         //   RecordData();
         // }

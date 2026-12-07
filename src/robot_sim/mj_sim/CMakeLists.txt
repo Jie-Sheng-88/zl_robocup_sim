@@ -166,6 +166,13 @@ target_link_libraries(mj_sim
 ament_target_dependencies(mj_sim
 )
 
+# sim_replay: renders highlight clips from a /sim/statelog directory (needs an X display, see README)
+add_executable(sim_replay src/replay/sim_replay.cc)
+target_link_libraries(sim_replay mujoco_imported glfw_imported)
+set_target_properties(sim_replay PROPERTIES
+  INSTALL_RPATH "$ORIGIN/../../lib;${MUJOCO_LIB_PATH};${GLFW_INCLUDE_DIR}/lin_x64")
+install(TARGETS sim_replay RUNTIME DESTINATION lib/${PROJECT_NAME})
+
 # 安装目标
 install(TARGETS
   mj_sim

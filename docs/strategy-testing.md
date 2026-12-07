@@ -282,6 +282,116 @@ It prints a `!!` line if a shot's plan differs between the two (it should not), 
   a small p (say below 0.05) means the keepers really differ; a large p means the sample cannot tell them apart;
 - saved/goal by shot speed for each keeper.
 
+## Highlights from several camera angles (state log + `sim_replay`)
+
+The live viewer has one camera and a headless sim has no GL, so a match is logged and rendered afterwards.
+
+1. Start the sim with a fixed spawn if you want the same starting poses again: `docker/sim.sh up ... --seed N`
+   (`spawn_seed` in the sim params; N > 0, default random; `errors.seed` is not touched).
+2. Log the state while the match runs: publish `start /ws/zl_robocup_sim/results/<name>` to `/sim/statelog`
+   (std_msgs/String, domain 10; same DDS setup as the helpers in `ab_match.py`), and `stop` at the end. Works headless.
+   Format: [topics.md](topics.md#state-log-format-simstatelog). Note the sim time of the window you want (the log's first
+   and last sim time are printed when `sim_replay` rejects a window).
+3. Render: `source /ws/zl_robocup_sim/install/setup.bash` then in the container
+
+   ```
+   ros2 run mj_sim sim_replay --dir /ws/zl_robocup_sim/results/<name> --shots shots.json --out clip.mp4 \
+       [--width 1280 --height 720 --fps 30]
+   ```
+
+   Rendering is offscreen through a hidden GLFW window, which still needs an X display: `docker/sim.sh` forwards the
+   host display when `$DISPLAY` is set on the host (run `docker/sim.sh start` with it set). ffmpeg encodes (libx264).
+
+`shots.json` is a list of shots rendered one after the other into one mp4:
+
+```json
+[{"t0": 193.0, "t1": 196.0, "speed": 1.0,
+  "camera": {"type": "free", "lookat": [0, 0, 0], "distance": 16, "azimuth": 90, "elevation": -90},
+  "camera_end": {"type": "free", "lookat": [3, 0, 0], "distance": 8, "azimuth": 90, "elevation": -60},
+  "focus_robot": "robot_05", "trail_s": 4.0, "guard": {"own_goal_x": -7.0}, "hold_s": 0.5}]
+```
+
+| Key | Meaning |
+|---|---|
+| `t0`, `t1` | sim-time window (must lie inside the log) |
+| `speed` | playback speed, 0.5 = slow motion |
+| `camera`, `camera_end` | camera at the start and (optional) end of the shot, interpolated linearly. Angles in degrees, MuJoCo free-camera convention (elevation -90 = straight down) |
+| `focus_robot` | `robot_0N`: draws a ring around it and, with `trail_s`, its path over the last `trail_s` seconds |
+| `guard` | `{"own_goal_x": X}`: line from the ball to the middle of the goal line at x = X |
+| `hold_s` | freeze the last frame for this long |
+
+Cameras: `{"type":"free","lookat":[x,y,z],"distance":d,"azimuth":a,"elevation":e}`,
+`{"type":"track","body":"<body or robot_0N>","distance":d,"azimuth":a,"elevation":e}`,
+`{"type":"behind","robot":"robot_0N","distance":d,"elevation":e,"height":z}` (azimuth follows the robot's heading;
+looks at the robot's x, y at height z). The ball always gets a marker. There is no text in the renderer; add it with
+ffmpeg `drawtext`. Bad input makes `sim_replay` exit non-zero with a message.
+
+## Match comparison with highlights
+
+`match_compare.py` answers "does this brain change hold up in real 3v3 play?" with two matches on the same seed:
+match 1 is main against main (the baseline), match 2 is main (team A, the unchanged control) against the change (team B).
+Run it on the host (docker, ffmpeg, a display for the renderer):
+
+```bash
+python3 tools/strategy/match_compare.py --main ../brain_main --pr ../brain_pr --main-label main --pr-label "PR #9" \
+    --seed 7 --half-minutes 2.5 --out results/match_compare/pr9
+```
+
+Options: `--build` (build both workspaces first), `--skip-matches` (rerun only the highlights on the matches already in
+`--out`), `--seed N` (same spawn poses in both matches), any other option goes to `highlights.py` (`--max-orbits`,
+`--max-shots`, `--max-minutes`, `--no-full`). Each match runs `ab_match.py --quick --players 3 --seed N --statelog` in the
+container (one period of 2 x `--half-minutes`, so 5 minutes of play by default plus about a minute of start-up), and
+while it runs the tool checks that the `brain_node` processes come from the two workspaces.
+
+`ab_match.py --seed N` passes the seed to `up` (fixed spawn poses; in a keeper drill it also replaces the match index as
+the shot seed) and writes it to the meta file. `--statelog` logs the sim state to `<tag>_<n>.state/` from kick-off to the
+end ([state log format](topics.md#state-log-format-simstatelog)); the trace rows carry the unix time `wall` that lines
+them up with the log.
+
+`highlights.py` (also usable on its own, see its docstring) does the rest, per match:
+
+- **Orbit moments** (per robot, own frame, own goal at x = -7): the decision is `chase`, `adjust`, `clear_chase` or
+  `clear_adjust` (the striker's chase/adjust and the keeper's clearance versions; `assist`, `kick`, `auto_visual_kick`,
+  `retreat`, `hold`... are not orbits), the robot is within 1.5 m of the ball, and |deltaDir| > 90 deg, where deltaDir is
+  the angle between ball-to-robot and ball-to-the-spot-behind-the-ball (on the line from the opponent goal centre
+  through the ball). It ends when |deltaDir| < 45 deg ("got behind"), the decision has left the family for 0.3 s, the
+  ball moved more than 1 m, the robot is farther than 2.5 m, or after 12 s; shorter than 0.6 s is dropped.
+  Each moment records the side (the sign of the net swept angle around the ball against the direction of the arc
+  that passes between the ball and the own goal; `none` if it swept less than 0.35 rad), the time to get behind, and
+  whether an opponent came within 0.5 m of the ball ("lost the ball").
+- **Goals** (score steps) and **shots** (ball faster than 2 m/s whose straight path crosses a goal line within
+  |y| < 1.3 m in under 4 s; deduped within 2 s).
+- **Selection**: every goal, up to 3 shots, up to 6 orbits ranked for contrast (team B first; the long, lost-ball,
+  touch-line orbits in the baseline match, the goal-side ones that got behind quickly in the change's match). The reel is
+  trimmed to `--max-minutes` (8) by dropping the weakest orbits.
+- **Cameras** (world frame = team B's own frame; team A's frame is the world rotated by 180 deg): orbit = wide (free
+  camera, elevation -70, distance 10, azimuth chosen so the focus robot's own goal is at the bottom of the picture),
+  close-up (track the robot, 2.5 m, 0.5x slow motion) and behind the robot; goal or shot = wide plus a view from behind
+  the goal. All carry the focus ring, a 5 s trail and the own-goal guard line. One `sim_replay` call per match renders
+  every shot (the model is loaded once) and a second one the full match; the clips are cut from the result.
+- **Overlays** (ffmpeg drawtext): the match label top left, the match clock (PLAYING time) top right, the event text and
+  the camera name at the bottom.
+- **Stats** per match and team: goals, shots, orbit moments, % via the goal side, median time to get behind, % that got
+  behind, % that lost the ball, a possession proxy (share of the time the team's nearest robot is nearer the ball than
+  the other team's), mean ball distance to the own goal. Two cards: the full table, and team B baseline against team B
+  with the change, with team A as the control.
+
+Output in `--out`:
+
+| File | Contents |
+|---|---|
+| `highlights.mp4` | title card, match 1 highlights, match 2 highlights, the two stats cards |
+| `match1_full.mp4`, `match2_full.mp4` | the whole match, wide, 1x, team B's own goal at the bottom |
+| `summary.md` | the stats tables, the list of highlights with match clock and sim time, the file list |
+| `events.json` | every detected orbit moment, goal and shot, with what was selected |
+| `cards/`, `work/` | the cards as PNG; shots files, raw renders and clips |
+| `match<n>_1.*` | the matches' trace, meta, logs and `match<n>_1.state/` (about 180 MB each) |
+
+Limits: matches are not bit-identical even on one seed (the brains' timing varies), so the control team A and a handful
+of orbit moments per match make this a guide, not a verdict; judge the behaviour in the highlights. The state-log time
+of a trace row comes from its `wall` stamp (traces made before it existed are assumed to start with the log). The
+stats cards are drawn with ffmpeg (no matplotlib needed).
+
 ## Outputs
 
 In `--out-dir` (default `results/`, gitignored). If `<tag>_1.trace.jsonl` already exists, the tag gets a timestamp
@@ -298,7 +408,7 @@ suffix so earlier runs are never overwritten.
 
 Trace row fields (frame: team A's own, so team A defends x = -7 and attacks +x; team B is rotated to match):
 `t` (seconds of PLAYING), `ball` (`x`, `y`, `vx`, `vy`), `state`, `half`, `score` (`home` = team A, `away` = team B),
-`sim_t`, and `robots`, a list of `robot`, `id`, `team` (`home`/`away`), `x`, `y`, `theta`, `decision` and
+`sim_t` (seconds since the recorder started), `wall` (unix time, to line a row up with the state log), and `robots`, a list of `robot`, `id`, `team` (`home`/`away`), `x`, `y`, `theta`, `decision` and
 `player_role` (from the brain's `/soccer/brain_strategy/<robot>` JSON), `penalized`. A few other fields (brain telemetry the
 brain does not publish) are present but empty.
 

@@ -521,5 +521,365 @@ class SideBySideTests(unittest.TestCase):
             self.assertEqual(list(self.s.load_clips(d)), [("a", 1)])
 
 
+def _row(t, ball, robots, score=(0, 0), vel=(0.0, 0.0)):
+    """A trace row in team A's frame. robots: [(name, team, x, y, decision)] in the trace frame."""
+    return {"t": round(t, 3), "ball": {"x": ball[0], "y": ball[1], "vx": vel[0], "vy": vel[1]},
+            "robots": [{"robot": n, "team": tm, "x": x, "y": y, "theta": 0.0, "decision": d, "player_role": "striker"}
+                       for n, tm, x, y, d in robots],
+            "state": "PLAYING", "score": {"home": score[0], "away": score[1]}, "sim_t": t}
+
+
+def _orbit_rows(team, direction, ball=(1.0, -2.0), phi0=0.2, steps=40, r=0.9, opp=None, dec="adjust"):
+    """The robot of `team` circles the ball (own-frame coordinates) from phi0, sweeping `direction` * 0.1 rad a step.
+    An idle opponent sits far away unless opp (own-frame of the OTHER team) is given as a function of the step."""
+    import highlights as hl
+    name, other = ("robot_05", "robot_02") if team == "away" else ("robot_02", "robot_05")
+    other_team = "home" if team == "away" else "away"
+    rows = []
+    for i in range(steps):
+        phi = phi0 + direction * 0.1 * i
+        rx, ry = ball[0] + r * math.cos(phi), ball[1] + r * math.sin(phi)
+        tx, ty = hl.own_xy(team, rx, ry)
+        bx, by = hl.own_xy(team, *ball)
+        ox, oy = hl.own_xy(team, *(opp(i) if opp else (-5.0, 3.0)))
+        rows.append(_row(i * 0.1, (bx, by), [(name, team, tx, ty, dec), (other, other_team, ox, oy, "assist")]))
+    return rows
+
+
+class HighlightsTests(unittest.TestCase):
+    def setUp(self):
+        import highlights
+        self.h = highlights
+
+    def test_goal_side_and_touchline_orbits_both_teams(self):
+        # ball (1,-2) in the own frame, robot ahead of it at 0.2 rad: the own goal side is the CCW arc (docs sketch)
+        for team in ("away", "home"):
+            goal = self.h.detect_orbits(_orbit_rows(team, +1))
+            self.assertEqual(len(goal), 1, team)
+            self.assertEqual((goal[0]["side"], goal[0]["dir"], goal[0]["team"]), ("goal", 1, team))
+            self.assertEqual(goal[0]["end"], "behind")
+            self.assertTrue(2.0 < goal[0]["behind_s"] < 3.5, goal[0]["behind_s"])
+            self.assertFalse(goal[0]["lost"])
+            short = self.h.detect_orbits(_orbit_rows(team, -1))
+            self.assertEqual(len(short), 1, team)
+            self.assertEqual((short[0]["side"], short[0]["dir"]), ("touchline", -1))
+
+    def test_mirrored_ball_flips_the_goal_side_direction(self):
+        # ball on the left (y = +2): the own-goal arc is CW
+        rows = self.h.detect_orbits(_orbit_rows("away", -1, ball=(1.0, 2.0), phi0=-0.2))
+        self.assertEqual((rows[0]["side"], rows[0]["dir"]), ("goal", -1))
+
+    def test_orbit_needs_the_decision_family_and_ends_when_it_leaves(self):
+        self.assertEqual(self.h.detect_orbits(_orbit_rows("away", +1, dec="assist")), [])
+        rows = _orbit_rows("away", +1)
+        for r in rows[10:]:
+            r["robots"][0]["decision"] = "kick"
+        o = self.h.detect_orbits(rows)
+        self.assertEqual((len(o), o[0]["end"], o[0]["behind_s"]), (1, "left_family", None))
+
+    def test_orbit_not_started_when_behind_or_far(self):
+        # already behind the ball (phi near the spot behind): no moment
+        import scenario as sc
+        beh = sc.behind_angle((1.0, -2.0))
+        self.assertEqual(self.h.detect_orbits(_orbit_rows("away", +1, phi0=beh, steps=5)), [])
+        self.assertEqual(self.h.detect_orbits(_orbit_rows("away", +1, r=2.0)), [])
+
+    def test_lost_the_ball_when_an_opponent_gets_within_half_a_metre(self):
+        rows = self.h.detect_orbits(_orbit_rows("away", +1, opp=lambda i: (1.0, -2.0) if i > 5 else (-5.0, 3.0)))
+        self.assertTrue(rows[0]["lost"])
+
+    def test_no_clear_side_for_a_tiny_sweep(self):
+        o = self.h.detect_orbits(_orbit_rows("away", +1, steps=40))
+        rows = _orbit_rows("away", +1, steps=40)
+        for i, r in enumerate(rows):  # robot hovers at the start angle
+            r["robots"][0]["x"], r["robots"][0]["y"] = rows[0]["robots"][0]["x"], rows[0]["robots"][0]["y"]
+        hov = self.h.detect_orbits(rows)
+        self.assertEqual(len(o), 1)
+        self.assertEqual(hov[0]["side"], "none")
+
+    def test_goal_detection_and_scorer(self):
+        rows = [_row(i * 0.1, (0.0, 0.0), [("robot_02", "home", 0, 0, "x"), ("robot_05", "away", 1, 0, "x")],
+                     score=(0, 1 if i >= 50 else 0)) for i in range(80)]
+        g = self.h.detect_goals(rows)
+        self.assertEqual([(e["team"], e["t0"], e["score"], e["goal_x_w"]) for e in g], [("away", 5.0, "0-1", 7.0)])
+
+    def test_shot_detection(self):
+        def ball_rows(vx, vy, x0, y0, n=3, t0=0.0, start=0):
+            return [_row(t0 + i * 0.1, (x0 + vx * 0.1 * i, y0 + vy * 0.1 * i), [("robot_02", "home", x0 - 0.3, y0, "kick")],
+                         vel=(vx, vy)) for i in range(n)]
+        # toward +x (team A's goal to attack), on target
+        shot = self.h.detect_shots(ball_rows(4.0, 0.1, 3.0, 0.2))
+        self.assertEqual([(s["team"], s["robot"], s["goal_x_w"]) for s in shot], [("home", "robot_02", -7.0)])
+        # a slow roll, a wide one, and one that would cross too late
+        self.assertEqual(self.h.detect_shots(ball_rows(1.5, 0.0, 3.0, 0.0)), [])
+        self.assertEqual(self.h.detect_shots(ball_rows(4.0, 0.0, 3.0, 2.5)), [])
+        self.assertEqual(self.h.detect_shots(ball_rows(2.1, 0.0, -6.0, 0.0)), [])
+        # toward -x is team B's; two within 2 s are one shot, a third 3 s later is another
+        rows = ball_rows(-4.0, 0.0, -3.0, 0.0, n=3) + ball_rows(-4.0, 0.0, -3.0, 0.0, n=3, t0=1.0) \
+            + ball_rows(-4.0, 0.0, -3.0, 0.0, n=3, t0=3.5)
+        s = self.h.detect_shots(rows)
+        self.assertEqual([(e["team"], e["t0"], e["goal_x_w"]) for e in s], [("away", 0.0, 7.0), ("away", 3.5, 7.0)])
+
+    def test_stats(self):
+        rows = _orbit_rows("away", +1)
+        o = self.h.detect_orbits(rows) + self.h.detect_orbits(_orbit_rows("home", -1))
+        st = self.h.match_stats(rows, o, [], [])
+        self.assertEqual((st["away"]["orbits"], st["away"]["goal_side_pct"], st["home"]["goal_side_pct"]), (1, 100.0, 0.0))
+        self.assertEqual(st["home"]["got_behind_pct"], 100.0)
+        self.assertEqual(st["away"]["lost_pct"], 0.0)
+        self.assertIsNone(self.h.match_stats(rows, [], [], [])["away"]["goal_side_pct"])
+        # the away robot hugs the ball: it has the possession; the ball is at x ~ 1 in A's frame, B's own goal at +7
+        self.assertGreater(st["away"]["possession_pct"], 90)
+        self.assertAlmostEqual(st["away"]["possession_pct"] + st["home"]["possession_pct"], 100.0, places=1)
+
+    def test_world_frame_camera_puts_the_own_goal_at_the_bottom(self):
+        self.assertEqual(self.h.attack_azimuth("away"), 0.0)     # B's own frame is the world: attacks +x
+        self.assertEqual(self.h.attack_azimuth("home"), 180.0)   # A attacks world -x
+        self.assertEqual((self.h.own_goal_world_x("away"), self.h.own_goal_world_x("home")), (-7.0, 7.0))
+        self.assertEqual(self.h.world_xy(2.0, -1.0), (-2.0, 1.0))
+        self.assertEqual(self.h.full_match_shot(0, 10)["camera"]["azimuth"], 0.0)
+
+    def test_build_clips_for_an_orbit(self):
+        for team, az, goal in (("away", 0.0, -7.0), ("home", 180.0, 7.0)):
+            ev = self.h.detect_orbits(_orbit_rows(team, +1))[0]
+            clips = self.h.build_clips(ev, 100.0, 103.0, 0.0, 500.0)
+            self.assertEqual([c["angle"] for c in clips], ["wide", "close-up 0.5x", "behind robot"])
+            wide, close, behind = (c["shot"] for c in clips)
+            self.assertEqual((wide["camera"]["type"], wide["camera"]["azimuth"], wide["camera"]["elevation"]), ("free", az, -70.0))
+            self.assertEqual(close["camera"]["type"], "track")
+            self.assertEqual(close["camera"]["body"], ev["robot"])
+            self.assertEqual(behind["camera"]["robot"], ev["robot"])
+            self.assertEqual(close["speed"], 0.5)
+            for s in (wide, close, behind):
+                self.assertEqual(s["guard"], {"own_goal_x": goal})   # orbits only
+                self.assertEqual((s["focus_robot"], s["trail_s"]), (ev["robot"], 5.0))
+                self.assertLess(s["t0"], s["t1"])
+            # the world-frame ball is the rotated trace ball (team B: its own frame)
+            self.assertEqual(ev["ball_w0"], self.h.world_xy(*self.h.own_xy(team, 1.0, -2.0)))
+
+    def test_build_clips_for_a_shot_and_the_log_span(self):
+        ev = {"kind": "shot", "team": "home", "robot": "robot_02", "ball_w0": (1.0, 0.5), "goal_x_w": -7.0}
+        clips = self.h.build_clips(ev, 10.0, 10.0, 8.0, 50.0)
+        self.assertEqual([c["angle"] for c in clips], ["wide", "behind the goal"])
+        self.assertEqual(clips[0]["shot"]["camera"]["azimuth"], 180.0)
+        goal_cam = clips[1]["shot"]["camera"]
+        self.assertEqual(goal_cam["azimuth"], 0.0)    # camera behind the -x goal looks along +x
+        self.assertGreaterEqual(clips[0]["shot"]["t0"], 8.0)   # clamped into the log
+        for c in clips:   # goals and shots carry no ball -> own goal line
+            self.assertNotIn("guard", c["shot"])
+        ev["kind"] = "goal"
+        self.assertTrue(all("guard" not in c["shot"] for c in self.h.build_clips(ev, 10.0, 10.0, 8.0, 50.0)))
+
+    def test_selection_prefers_team_b_and_the_contrasting_orbits(self):
+        def orb(team, side, behind, lost, i):
+            return {"kind": "orbit", "team": team, "side": side, "behind_s": behind, "lost": lost, "i0": i, "i1": i + 5,
+                    "t0": float(i), "t1": float(i + 5)}
+        orbits = [orb("home", "touchline", 8.0, True, 1), orb("away", "goal", 2.0, False, 2),
+                  orb("away", "touchline", 6.0, True, 3), orb("away", "none", None, False, 4)]
+        base = self.h.select_highlights([dict(o) for o in orbits], [], [], "baseline", max_orbits=2)
+        self.assertEqual([o["i0"] for o in base], [2, 3])
+        var = self.h.select_highlights([dict(o) for o in orbits], [], [], "variant", max_orbits=1)
+        self.assertEqual([o["i0"] for o in var], [2])
+        goals = [{"kind": "goal", "team": "away", "i0": 40, "t0": 4.0}]
+        shots = [{"kind": "shot", "team": "away", "i0": 38, "t0": 3.8, "speed": 5.0},
+                 {"kind": "shot", "team": "home", "i0": 90, "t0": 9.0, "speed": 3.0}]
+        sel = self.h.select_highlights([], goals, shots, "baseline")
+        self.assertEqual([e["kind"] for e in sel], ["goal", "shot"])   # the shot in the goal's window is not repeated
+
+    def test_event_text(self):
+        o = {"kind": "orbit", "team": "away", "role": "striker", "side": "goal", "behind_s": 2.4, "lost": False}
+        self.assertEqual(self.h.event_text(o, "main", "PR"), "Team B (PR) striker - orbit: goal side, behind in 2.4 s")
+        o.update(team="home", side="touchline", behind_s=None, lost=True)
+        self.assertEqual(self.h.event_text(o, "main", "PR"),
+                         "Team A (main) striker - orbit: touchline side, did not get behind, lost the ball")
+
+    def test_clock_text_is_a_drawtext_expansion(self):
+        t = self.h.clock_text(75.0, 0.5)
+        self.assertIn("%{eif:trunc((75.000+t*0.5)/60):d:2}", t)
+
+    def test_state_log_times_and_row_mapping(self):
+        import json
+        import struct
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "meta.json").write_text(json.dumps({"nq": 2, "robots": [{"name": "robot_01"}]}))
+            with open(d / "state.bin", "wb") as f:
+                f.write(b"ZLST" + struct.pack("<Ii", 1, 2))
+                for i in range(10):   # sim time 100 + i/30, wall 1000 + i/30 * 2 (a slow sim)
+                    f.write(struct.pack("<dddd", 100 + i / 30, 1000 + i / 15, 0.0, 0.0))
+            sl = self.h.StateLog(d)
+            self.assertAlmostEqual(sl.first, 100.0)
+            self.assertAlmostEqual(sl.sim_of_wall(1000 + 4 / 15), 100 + 4 / 30)
+            rows = [{"t": 0.0, "wall": 1000.0}, {"t": 0.1, "wall": 1000.2}, {"t": 5.0}]
+            sims = self.h.rows_sim_times(rows, sl.first, sl.last, sl.sim_of_wall)
+            self.assertAlmostEqual(sims[1], 100 + 0.1)      # 0.2 s of wall = 0.1 s of sim
+            self.assertAlmostEqual(sims[2], 105.0)          # no wall stamp: first + t, not clamped into the log
+            self.assertIsNone(self.h.coverage_problem(rows[:2], sl))
+            late = [{"t": 0.0, "wall": 990.0}, {"t": 0.1, "wall": 1000.1}]    # the log starts 10 s after the first row
+            self.assertIn("starts 10.0 s after", self.h.coverage_problem(late, sl))
+            early = [{"t": 0.0, "wall": 1000.0}, {"t": 0.1, "wall": 1010.0}]  # and ends 9 s before the last
+            self.assertIn("ends", self.h.coverage_problem(early, sl))
+            # a reset (sim time going back) is refused
+            with open(d / "state.bin", "ab") as f:
+                f.write(struct.pack("<dddd", 50.0, 1001.0, 0.0, 0.0))
+            with self.assertRaises(SystemExit) as cm:
+                self.h.StateLog(d)
+            self.assertIn("decreases", str(cm.exception))
+
+    def test_stats_table_and_headline(self):
+        rows = _orbit_rows("away", +1)
+        o = self.h.detect_orbits(rows)
+        st = self.h.match_stats(rows, o, [], [])
+        ms = [{"n": 1, "b_name": "main", "stats": st}, {"n": 2, "b_name": "PR", "stats": st}]
+        table = self.h.stats_table_lines(ms, "main")
+        self.assertEqual(len(table), 1 + len(self.h.cells(st["away"])))
+        self.assertIn("M2 B (PR)", table[0])
+        head = self.h.headline_lines(ms[0], ms[1], "main")
+        self.assertTrue(any(l.startswith("striker: goal side %") and "100 (1/1)" in l for l in head))
+        self.assertTrue(any(l.startswith("all players: goal side %") for l in head))
+        import re
+        self.assertFalse(any(re.search(r"[+-]\d+\.\d\d", l) for l in head), head)   # change column: at most 1 decimal
+
+    def test_striker_stats_are_separate_from_keeper_clearances(self):
+        rows = _orbit_rows("away", +1)
+        o = self.h.detect_orbits(rows) + self.h.detect_orbits(_orbit_rows("away", -1, dec="clear_adjust"))
+        self.assertEqual(sorted(x["decision"] for x in o), ["adjust", "clear_adjust"])
+        st = self.h.match_stats(rows, o, [], [])["away"]
+        self.assertEqual((st["orbits"], st["striker"]["orbits"]), (2, 1))
+        self.assertEqual((st["goal_side_pct"], st["striker"]["goal_side_pct"]), (50.0, 100.0))
+        self.assertEqual((st["striker"]["sided"], st["striker"]["goal_side_k"]), (1, 1))
+        cells = {lbl: txt for lbl, txt, _ in self.h.cells(st)}
+        self.assertEqual(cells["striker: goal side %"], "100 (1/1)")
+        self.assertEqual(cells["all players: goal side %"], "50 (1/2)")
+        self.assertEqual(cells["striker: with a clear side"], "1")
+        # no striker moments at all: dashes, not a crash
+        none = self.h.match_stats(rows, [], [], [])["away"]
+        self.assertEqual(dict((l, t) for l, t, _ in self.h.cells(none))["striker: goal side %"], "-")
+
+    def test_summary_label_is_not_prefixed_twice(self):
+        m = {"n": 1, "label": "Match 1: main vs main", "meta": {}, "chosen": [], "kind": "baseline", "b_name": "main",
+             "stats": self.h.match_stats(_orbit_rows("away", +1), [], [], [])}
+        md = self.h.summary_md([m], "main", None)
+        self.assertIn("- Match 1: main vs main (", md)
+        self.assertNotIn("Match 1: Match 1", md)
+        m["label"] = "baseline"
+        self.assertIn("- Match 1: baseline (", self.h.summary_md([m], "main", None))
+
+    def test_clip_duration_is_the_frame_count_sim_replay_renders(self):
+        import math as mt
+        # sim_replay.cc: n = max(1, ceil((t1 - t0) / speed * fps)), plus lround(hold_s * fps) frozen frames
+        self.assertEqual(self.h.replay_frames(10.0, 14.01, 1.0), 121)         # 4.01 s * 30 = 120.3
+        self.assertEqual(self.h.replay_frames(10.0, 14.01, 0.5), 241)         # 8.02 s * 30 = 240.6
+        self.assertEqual(self.h.replay_frames(10.0, 14.0, 0.5), 240)
+        self.assertEqual(self.h.replay_frames(10.0, 14.0004, 1.0), 120)       # rounded to 3 decimals first
+        self.assertEqual(self.h.replay_frames(10.0, 10.0, 1.0), 1)
+        self.assertEqual(self.h.replay_frames(10.0, 14.0, 1.0, hold_s=0.5), 135)
+        ev = {"kind": "orbit", "team": "away", "role": "striker", "robot": "robot_05", "ball_w0": (0.0, 0.0),
+              "robot_w0": (1.0, 0.0)}
+        for sim0, sim1 in ((100.0, 103.01), (100.123, 104.777), (50.0, 50.0)):
+            for c in self.h.build_clips(ev, sim0, sim1, 0.0, 500.0):
+                sh = c["shot"]
+                n = max(1, mt.ceil((sh["t1"] - sh["t0"]) / sh["speed"] * self.h.FPS))
+                self.assertEqual(c["frames"], n, c["angle"])
+                self.assertAlmostEqual(c["dur"], n / self.h.FPS)
+
+    def test_goal_is_anchored_before_the_stoppage(self):
+        sims = [100.0, 100.1, 135.4, 135.5]    # a 35 s READY/SET stoppage after row 1
+        goal = {"kind": "goal", "i0": 2, "i1": 2}
+        self.assertEqual(self.h.event_sims(goal, sims), (100.1, 100.1))
+        self.assertEqual(self.h.event_sims({"kind": "shot", "i0": 2, "i1": 3}, sims), (135.4, 135.5))
+
+    def test_clock_over_stoppages(self):
+        # two PLAYING stretches: sim 100..110 is match 0..10 s, a 30 s stoppage, then sim 140..150 is match 10..20 s
+        rows = [{"t": 0.1 * i} for i in range(200)]
+        sims = [100 + 0.1 * i + (30.0 if i >= 100 else 0.0) for i in range(200)]
+        segs = self.h.match_segments(rows, sims)
+        self.assertEqual(len(segs), 2)
+        self.assertAlmostEqual(segs[1][2], 10.0)
+        # inside one stretch: one running clock, starting at the match time of the window start
+        plan = self.h.clock_plan(segs, 102.0, 106.0, 1.0)
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0][3], True)
+        self.assertAlmostEqual(plan[0][2], 2.0 + 0.0, places=1)
+        # a window across the stoppage at half speed: running, frozen (at 10 s), running again from 10 s
+        plan = self.h.clock_plan(segs, 108.0, 142.0, 0.5)
+        self.assertEqual([p[3] for p in plan], [True, False, True])
+        self.assertAlmostEqual(plan[0][2], 8.0, places=1)
+        self.assertAlmostEqual(plan[1][2], 9.9, places=1)
+        self.assertAlmostEqual(plan[2][2], 10.0, places=1)
+        self.assertAlmostEqual(plan[0][1], plan[1][0])
+        self.assertAlmostEqual(plan[2][1], 68.0)     # 34 sim s at 0.5x
+        # before the first row the clock is frozen at 0
+        pre = self.h.clock_plan(segs, 90.0, 102.0, 1.0)
+        self.assertEqual((pre[0][2], pre[0][3]), (0.0, False))
+        self.assertTrue(pre[1][3])
+
+    def test_resolve_prefix(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "m_1.trace.jsonl").write_text("")
+            self.assertEqual(self.h.resolve_prefix(d), d / "m_1")
+            self.assertEqual(self.h.resolve_prefix(d / "m_1.trace.jsonl"), d / "m_1")
+
+
+class MatchCompareTests(unittest.TestCase):
+    def test_brain_problems(self):
+        import match_compare as mc
+        main, pr = "/w/main", "/w/pr"
+        ok = {"/w/main/install/brain/lib/brain/brain_node", "/w/pr/install/brain/lib/brain/brain_node"}
+        self.assertEqual(mc.brain_problems(ok, main, pr), [])
+        self.assertEqual(mc.brain_problems({"/w/main/install/b"}, main, main), [])
+        self.assertIn("no brain_node ran from /w/pr", mc.brain_problems({"/w/main/install/b"}, main, pr))
+        self.assertTrue(mc.brain_problems({"/w/other/install/b"} | ok, main, pr))
+        self.assertTrue(mc.brain_problems(set(), main, pr))
+
+
+class MatchCompareFilesTests(unittest.TestCase):
+    def test_reuse_and_set_aside(self):
+        import tempfile
+        import match_compare as mc
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            self.assertFalse(mc.match_complete(out, "match1"))
+            (out / "match1_1.json").write_text("{}")
+            (out / "match1_1.trace.jsonl").write_text("{}\n")
+            (out / "match1_1.state").mkdir()
+            self.assertFalse(mc.match_complete(out, "match1"))          # no state.bin yet
+            (out / "match1_1.state" / "state.bin").write_bytes(b"ZLST" + b"\0" * 8)
+            self.assertFalse(mc.match_complete(out, "match1"))          # header only
+            (out / "match1_1.state" / "state.bin").write_bytes(b"ZLST" + b"\0" * 8 + b"x" * 40)
+            self.assertTrue(mc.match_complete(out, "match1"))
+            (out / "match2_1.trace.jsonl").write_text("{}\n")
+            moved = mc.set_aside(out, "match1")
+            self.assertEqual(len(moved), 3)
+            self.assertTrue((out / "match1_1.state.failed" / "state.bin").exists())
+            self.assertFalse((out / "match1_1.json").exists())
+            self.assertTrue((out / "match2_1.trace.jsonl").exists())    # another match is left alone
+            (out / "match1_1.json").write_text("{}")                    # a second failure replaces the old .failed
+            mc.set_aside(out, "match1")
+            self.assertTrue((out / "match1_1.json.failed").exists())
+
+    def test_seed_must_be_positive(self):
+        import match_compare as mc
+        for bad in ("0", "-3"):
+            argv = ["match_compare.py", "--main", "/x", "--pr", "/y", "--out", "/z", "--seed", bad]
+            old, sys.argv = sys.argv, argv
+            try:
+                with self.assertRaises(SystemExit) as cm:
+                    mc.main()
+                self.assertEqual(cm.exception.code, 2)
+            finally:
+                sys.argv = old
+
+
+class AbMatchSeedTests(unittest.TestCase):
+    def test_statelog_and_seed_options_exist(self):
+        src = (HERE / "ab_match.py").read_text()
+        for s in ('"--seed"', '"--statelog"', "statelog_dir", "/sim/statelog", "def statelog_start"):
+            self.assertIn(s, src)
+
+
 if __name__ == "__main__":
     unittest.main()
