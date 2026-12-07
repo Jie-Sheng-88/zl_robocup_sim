@@ -13,7 +13,7 @@
 #                                                        to their spots (default: placed straight on them)
 #                                       --no-layout      don't arrange the viewer and the referee panels
 #                                     any other option goes to `robocup_sim up` (--headless, --ball-source yolo, ...)
-#   docker/sim.sh down [--stop]       ./robocup_sim down; --stop also removes the container
+#   docker/sim.sh down [--stop]       ./robocup_sim down and close the panel windows; --stop also removes the container
 #   docker/sim.sh image               build the image
 #   docker/sim.sh start               start the long-lived container (host network)
 #   docker/sim.sh build [ARGS]        write inventory.local.yaml, then ./build.sh ARGS (colcon args) in the container
@@ -21,7 +21,7 @@
 #   docker/sim.sh sim ARGS            run ./robocup_sim ARGS in the container (up / down / status / doctor / standup)
 #   docker/sim.sh exec CMD            run a bash command in the container (ROS sourced, cwd /ws)
 #   docker/sim.sh shell               interactive shell
-#   docker/sim.sh stop                remove the container (built workspaces stay in their repos)
+#   docker/sim.sh stop                close the panel windows and remove the container (built workspaces stay in their repos)
 #
 # Paths and settings (override with env vars):
 #   ZL_WORKSPACES  mounted at the same path inside; brain workspaces must live under it   default: this repo's parent dir
@@ -116,6 +116,13 @@ nvidia_args() {
 }
 
 cmd="${1:-help}"; shift || true
+# The referee panel and match manager windows run on the host (tools/viewer_layout.py opens them with their own
+# browser profiles), so stopping the container doesn't close them; the MuJoCo viewer closes with the sim.
+close_panels() {
+  pkill -f "tools/viewer_[l]ayout.py" 2>/dev/null || true
+  if pkill -f "[.]cache/robocup_sim/layout" 2>/dev/null; then echo "sim.sh: closed the referee panel windows"; fi
+}
+
 case "$cmd" in
   image)
     docker build --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" -t "$IMAGE" "$HERE" ;;
@@ -218,11 +225,14 @@ case "$cmd" in
     fi ;;
   down)
     if running; then in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim down"; fi
+    close_panels
     [ "${1:-}" = --stop ] && "$0" stop
     true ;;
   exec)  in_ctr "$*" ;;
   shell) running || die "container $NAME is not running"; docker exec -it -w /ws "$NAME" bash ;;
-  stop)  docker rm -f "$NAME" >/dev/null 2>&1 && echo "sim.sh: removed $NAME" || true ;;
+  stop)
+    close_panels
+    docker rm -f "$NAME" >/dev/null 2>&1 && echo "sim.sh: removed $NAME" || true ;;
   help|-h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' ;;
   *) die "unknown command: $cmd (try help)" ;;
 esac

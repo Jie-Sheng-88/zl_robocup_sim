@@ -165,7 +165,7 @@ Prerequisites:
 ```bash
 docker/sim.sh up        # image, container and builds as needed, 3v3 up, standup, window layout, and kickoff:
                         # the robots are placed on their kickoff spots and the match starts (PLAYING)
-docker/sim.sh down      # stop the run (--stop also removes the container)
+docker/sim.sh down      # stop the run and close the panel windows (--stop also removes the container)
 ```
 
 `up` options: `--players 1|2|3` (robots a side, default 3; 1 = the strikers robot_02 and robot_05),
