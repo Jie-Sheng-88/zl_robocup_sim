@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Side-by-side video of two brains' orbit_scenario recordings (runs on the host; needs ffmpeg with drawtext, stdlib only).
+"""Side-by-side video of two brains' scenario.py recordings (runs on the host; needs ffmpeg with drawtext, stdlib only).
 
   python3 tools/strategy/side_by_side.py LEFT_DIR RIGHT_DIR --left-label main --right-label "PR" -o out.mp4
 
@@ -50,14 +50,16 @@ def pair_clips(left: dict, right: dict) -> tuple[list[tuple[tuple[str, int], dic
     return [(k, left[k], right[k]) for k in keys], missing
 
 
-def direction_text(info: dict) -> str:
+def direction_text(info: dict) -> str | None:
+    """Observed orbit direction (orbit clips only; other checks have none)."""
     if info.get("observed_dir"):
         return str(info["observed_dir"])
-    return DIRS.get(info.get("observed"), "?")
+    return DIRS.get(info.get("observed"))
 
 
 def label_text(label: str, info: dict) -> str:
-    return f"{label} - {info.get('result', '?')} ({direction_text(info)})"
+    d = direction_text(info)
+    return f"{label} - {info.get('result', '?')}" + (f" ({d})" if d else "")
 
 
 def title_text(key: tuple[str, int]) -> str:
