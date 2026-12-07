@@ -547,6 +547,12 @@ def _orbit_rows(team, direction, ball=(1.0, -2.0), phi0=0.2, steps=40, r=0.9, op
 
 
 class HighlightsTests(unittest.TestCase):
+    def test_drop_stray_lead_row(self):
+        import highlights as H
+        rows = [{"wall": 0.0}] + [{"wall": 6.8 + 0.1 * i} for i in range(10)]
+        self.assertEqual(H.drop_stray_lead(rows), rows[1:])
+        self.assertEqual(H.drop_stray_lead(rows[1:]), rows[1:])
+
     def setUp(self):
         import highlights
         self.h = highlights
@@ -822,6 +828,117 @@ class HighlightsTests(unittest.TestCase):
             (d / "m_1.trace.jsonl").write_text("")
             self.assertEqual(self.h.resolve_prefix(d), d / "m_1")
             self.assertEqual(self.h.resolve_prefix(d / "m_1.trace.jsonl"), d / "m_1")
+
+    # ---- crosses ----
+    def _cross_rows(self, team, struck=True, reach=None, blip=False, goal=False, steps=60):
+        """The kicker of `team` (decision cross on rows 5-14, own frame) kicks the ball from (3, -2) at row 10 with
+        own-frame velocity (1.12, 0.92): 2.5 s later (row 35) it is at (5.8, 0.3). reach: 'mate' | 'opp' puts that robot
+        on the ball from row 30."""
+        names = {"away": ("robot_05", "robot_06", "robot_02"), "home": ("robot_02", "robot_03", "robot_05")}[team]
+        other = "home" if team == "away" else "away"
+        rows = []
+        for i in range(steps):
+            k = max(0, i - 10)
+            bo = (3.0 + 1.12 * 0.1 * k, -2.0 + 0.92 * 0.1 * k) if struck else (3.0, -2.0)
+            vo = (1.12, 0.92) if struck and i >= 10 else (0.0, 0.0)
+            dec = "cross" if 5 <= i <= 14 and not (blip and i in (8, 9)) else "assist"
+            own = {names[0]: (bo[0] - 0.3, bo[1]), names[1]: (-4.0, 3.0), names[2]: (-3.0, -3.0)}
+            if reach and i >= 30:
+                own[names[1] if reach == "mate" else names[2]] = bo
+            tr = lambda xy: self.h.own_xy(team, *xy)
+            robots = [(names[0], team, *tr(own[names[0]]), dec), (names[1], team, *tr(own[names[1]]), "assist"),
+                      (names[2], other, *tr(own[names[2]]), "assist")]
+            rows.append(_row(i * 0.1, tr(bo), robots, vel=tr(vo),
+                             score=(0, 0) if not goal or i < 45 else ((0, 1) if team == "away" else (1, 0))))
+        return rows
+
+    def test_cross_struck_and_frames_for_both_teams(self):
+        for team in ("away", "home"):
+            c = self.h.detect_crosses(self._cross_rows(team))
+            self.assertEqual(len(c), 1, team)
+            c = c[0]
+            self.assertEqual((c["team"], c["i0"], c["i1"], c["struck"], c["strike_i"]), (team, 5, 14, True, 10))
+            self.assertEqual(c["kick_own"], (3.0, -2.0))
+            self.assertAlmostEqual(c["end_own"][0], 5.8)
+            self.assertAlmostEqual(c["end_own"][1], 0.3)
+            self.assertAlmostEqual(c["target_dist"], 0.34)   # from (5.95, 0): length 14, penalty dist 2.1
+            self.assertEqual(c["next_touch"], "none")
+            self.assertIsNone(c["goal"])
+            # the world frame is team B's own frame: B's cross starts at (3, -2), A's at the rotated spot
+            kick_w = (3.0, -2.0) if team == "away" else (-3.0, 2.0)
+            self.assertEqual(c["ball_w0"], kick_w)
+            self.assertEqual(c["target_w"], (5.95, 0.0) if team == "away" else (-5.95, 0.0))
+
+    def test_cross_not_struck(self):
+        for team in ("away", "home"):
+            c = self.h.detect_crosses(self._cross_rows(team, struck=False))
+            self.assertEqual(len(c), 1)
+            self.assertEqual((c[0]["struck"], c[0]["strike_i"], c[0]["target_dist"], c[0]["next_touch"]),
+                             (False, None, None, None))
+
+    def test_cross_blip_is_merged_and_other_decisions_are_not_crosses(self):
+        c = self.h.detect_crosses(self._cross_rows("away", blip=True))
+        self.assertEqual((len(c), c[0]["i0"], c[0]["i1"]), (1, 5, 14))
+        rows = self._cross_rows("away")
+        for r in rows:
+            for b in r["robots"]:
+                b["decision"] = "kick" if b["decision"] == "cross" else b["decision"]
+        self.assertEqual(self.h.detect_crosses(rows), [])
+        rows = self._cross_rows("away")   # two stretches 1 s apart stay two crosses
+        for i in range(25, 28):
+            rows[i]["robots"][0]["decision"] = "cross"
+        self.assertEqual(len(self.h.detect_crosses(rows)), 2)
+
+    def test_cross_who_touched_it_next_and_goal(self):
+        for team in ("away", "home"):
+            for reach, want in (("mate", "teammate"), ("opp", "opponent"), (None, "none")):
+                c = self.h.detect_crosses(self._cross_rows(team, reach=reach))[0]
+                self.assertEqual(c["next_touch"], want, (team, reach))
+            c = self.h.detect_crosses(self._cross_rows(team, reach="mate", goal=True))[0]
+            self.assertEqual(c["goal"], team)   # the goal at row 45 is 3.5 s after the strike
+            self.assertEqual(c["next_robot"], {"away": "robot_06", "home": "robot_03"}[team])
+
+    def test_cross_stats_selection_and_text(self):
+        rows = self._cross_rows("away", reach="mate", goal=True)
+        goals = self.h.detect_goals(rows)
+        crosses = self.h.detect_crosses(rows) + self.h.detect_crosses(self._cross_rows("home", reach="opp"))
+        crosses += self.h.detect_crosses(self._cross_rows("away", struck=False))
+        st = self.h.cross_stats(crosses, goals)
+        self.assertEqual((st["away"]["crosses"], st["away"]["struck"], st["away"]["teammate_pct"], st["away"]["goals_8s"],
+                          st["away"]["goals"]), (2, 1, 100.0, 1, 1))
+        self.assertEqual((st["home"]["opponent_pct"], st["home"]["teammate_pct"], st["home"]["target_dist_median_m"]),
+                         (100.0, 0.0, 0.34))
+        sel = self.h.select_crosses(crosses, goals, max_crosses=2)
+        self.assertEqual([e["kind"] for e in sel], ["cross", "cross", "goal"])
+        self.assertTrue(all(e.get("struck", True) for e in sel))   # the unstruck one is the one dropped
+        self.assertEqual([e["kind"] for e in self.h.select_crosses(crosses, goals, 2, with_goals=False)], ["cross", "cross"])
+        self.assertEqual(self.h.event_text(crosses[0], "main", "PR #12"),
+                         "Team B (PR #12) striker - cross from (3.0, -2.0): ball to (5.8, 0.3), 0.3 m from the target, "
+                         "teammate reached it, goal for Team B")
+        self.assertIn("intercepted by Team B", self.h.event_text(crosses[1], "main", "PR #12"))
+        self.assertTrue(self.h.event_text(crosses[2], "main", "PR #12").endswith("ball not struck"))
+
+    def test_build_clips_for_a_cross(self):
+        for team, az in (("away", 0.0), ("home", 180.0)):
+            ev = self.h.detect_crosses(self._cross_rows(team))[0]
+            ev["sim_k"] = 101.0
+            clips = self.h.build_clips(ev, 100.5, 101.4, 0.0, 500.0)
+            self.assertEqual([c["angle"] for c in clips], ["wide", "close-up 0.5x", "ball follow", "behind the kicker"])
+            wide, close, follow, behind = (c["shot"] for c in clips)
+            self.assertEqual((wide["camera"]["azimuth"], wide["camera"]["elevation"]), (az, -65.0))
+            self.assertEqual((wide["t0"], wide["t1"]), (97.5, 105.0))        # 3 s before the stretch, 4 s after the strike
+            kick, tgt = ev["ball_w0"], ev["target_w"]
+            self.assertEqual(wide["camera"]["lookat"][:2], [(kick[0] + tgt[0]) / 2, (kick[1] + tgt[1]) / 2])
+            self.assertEqual((close["speed"], close["t0"], close["t1"]), (0.5, 99.5, 102.0))
+            self.assertEqual((close["camera"]["type"], close["camera"]["body"], close["camera"]["distance"],
+                              close["camera"]["elevation"]), ("track", ev["robot"], 2.0, -20.0))
+            self.assertEqual(follow["camera"]["body"], "soccer_ball")
+            self.assertEqual((follow["t0"], follow["t1"]), (101.0, 104.0))
+            self.assertEqual(behind["camera"]["robot"], ev["robot"])
+            for s in (wide, close, follow, behind):
+                self.assertEqual(s["target"], [tgt[0], tgt[1]])
+                self.assertNotIn("guard", s)
+                self.assertEqual((s["focus_robot"], s["trail_s"]), (ev["robot"], 5.0))
 
 
 class MatchCompareTests(unittest.TestCase):

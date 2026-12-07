@@ -12,6 +12,7 @@
 //    "focus_robot": "robot_05",       optional: trail + ring overlays on this robot
 //    "trail_s": 4.0,                  optional: path trail length of the focus robot (seconds)
 //    "guard": {"own_goal_x": -7.0},   optional: line from the ball to the middle of that goal line
+//    "target": [5.95, 0.0],           optional: magenta line from the ball to this world point (x, y)
 //    "hold_s": 0.0}                   optional: freeze the last frame for this long
 // CAM, angles in degrees in MuJoCo's free-camera convention (elevation -90 = straight down):
 //   {"type":"free",   "lookat":[x,y,z], "distance":d, "azimuth":a, "elevation":e}
@@ -288,6 +289,8 @@ struct Shot {
   std::string focus;
   bool has_guard = false;
   double own_goal_x = 0.0;
+  bool has_target = false;
+  double target_x = 0.0, target_y = 0.0;
 };
 
 std::vector<Shot> ParseShots(const std::string& path, const StateLog& log) {
@@ -328,6 +331,12 @@ std::vector<Shot> ParseShots(const std::string& path, const StateLog& log) {
       if (g->type != Json::Obj || g->Get("own_goal_x") == nullptr) Fail(tag + "guard needs own_goal_x");
       s.has_guard = true;
       s.own_goal_x = g->Number("own_goal_x", 0.0);
+    }
+    if (const Json* tg = j.Get("target")) {
+      if (tg->type != Json::Arr || tg->a.size() != 2) Fail(tag + "target needs [x, y]");
+      s.has_target = true;
+      s.target_x = tg->a[0].n;
+      s.target_y = tg->a[1].n;
     }
     shots.push_back(std::move(s));
   }
@@ -527,6 +536,7 @@ int main(int argc, char** argv) {
   const float kYellow[4] = {1.0f, 0.9f, 0.1f, 1.0f};
   const float kRing[4] = {0.1f, 1.0f, 0.3f, 0.7f};
   const float kCyan[4] = {0.0f, 0.9f, 1.0f, 1.0f};
+  const float kMagenta[4] = {1.0f, 0.1f, 0.9f, 1.0f};
   const float kBall[4] = {1.0f, 0.4f, 0.0f, 0.6f};
 
   auto render_frame = [&](const Shot& s, double t, double frac) {
@@ -559,6 +569,10 @@ int main(int argc, char** argv) {
     if (s.has_guard) {
       const double a[3] = {ball[0], ball[1], 0.05}, b[3] = {s.own_goal_x, 0.0, 0.05};
       AddLine(&scn, 0.02, a, b, kCyan);
+    }
+    if (s.has_target) {
+      const double a[3] = {ball[0], ball[1], 0.05}, b[3] = {s.target_x, s.target_y, 0.05};
+      AddLine(&scn, 0.02, a, b, kMagenta);
     }
     if (!s.focus.empty()) {
       const int body = sc.robot_body.at(s.focus);

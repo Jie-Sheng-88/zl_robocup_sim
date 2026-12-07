@@ -268,11 +268,30 @@ def render_bridge(path: Path, robots: list[dict], inv: dict) -> None:
     path.write_text("".join(lines))
 
 
-def render_brain_profile(path: Path, match_ip: str) -> None:
+def parse_brain_params(items) -> dict:
+    """KEY=VALUE pairs (dotted keys, YAML values) for one team's brains, e.g. RLVisionKick.enableAutoVisualKick=false."""
+    out = {}
+    for item in items or []:
+        key, sep, val = item.partition("=")
+        if not sep or not key.strip():
+            die(f"--brain-param 格式为 KEY=VALUE / expected KEY=VALUE: {item}")
+        out[key.strip()] = yaml.safe_load(val)
+    return out
+
+
+def render_brain_profile(path: Path, match_ip: str, overrides: dict | None = None) -> None:
     src = ROOT / "configs/brain/sim_profile.yaml"
     cfg = yaml.safe_load(src.read_text()) or {}
     params = cfg.setdefault("brain_node", {}).setdefault("ros__parameters", {})
     params["game_control_ip"] = match_ip
+    for key, val in (overrides or {}).items():
+        node = params
+        *parents, leaf = key.split(".")
+        for k in parents:
+            if not isinstance(node.get(k), dict):
+                node[k] = {}
+            node = node[k]
+        node[leaf] = val
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
 
@@ -554,8 +573,14 @@ def role_brain(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
         if "match" in (cfg.get("roles") or []):
             match_ip = cfg.get("address", match_ip)
             break
-    profile = run_dir / "brain/sim_profile.yaml"
-    render_brain_profile(profile, str(match_ip))
+    # One profile per team: --brain-param-a / --brain-param-b override parameters for that team's brains only.
+    profiles = {}
+    for team in ("A", "B"):
+        overrides = parse_brain_params(getattr(args, f"brain_param_{team.lower()}", None))
+        profiles[team] = run_dir / (f"brain/sim_profile_{team}.yaml" if overrides else "brain/sim_profile.yaml")
+        render_brain_profile(profiles[team], str(match_ip), overrides)
+        if overrides:
+            info(f"team {team} brain parameter overrides: {overrides}")
     env = shell_env(xml, int((inv.get("domains") or {}).get("external", 100)), run_dir)
     # brain 每进程默认 ~20 线程；六机同机时限制到单线程数学库。
     for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
@@ -572,7 +597,7 @@ def role_brain(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
                f"robot_name:={r['name']} team_id:={team_id} "
                f"player_id:={int(r.get('player_id', 1))} role:={r.get('role', 'striker')} "
                f"odom_source:=legacy "
-               f"sim_profile:={shlex.quote(str(profile))}")
+               f"sim_profile:={shlex.quote(str(profiles[str(r.get('team', 'A')).upper()]))}")
         spawn(pids, f"brain:{r['name']}", source_command([ROS_SETUP, str(setups[r['name']])], cmd),
               run_dir / f"logs/brain_{r['name']}.log", env)
 
@@ -962,6 +987,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="team A's brain workspace (env BRAIN_WS_A); default BRAIN_WS / inventory brain_ws")
     up.add_argument("--brain-ws-b", default=None,
                     help="team B's brain workspace (env BRAIN_WS_B); default BRAIN_WS / inventory brain_ws")
+    up.add_argument("--brain-param-a", action="append", default=None, metavar="KEY=VALUE",
+                    help="override a brain parameter for team A's robots only (repeat), "
+                         "e.g. RLVisionKick.enableAutoVisualKick=false")
+    up.add_argument("--brain-param-b", action="append", default=None, metavar="KEY=VALUE",
+                    help="same, for team B's robots")
     up.add_argument("--no-match", action="store_true",
                     help="--role sim 时不顺带启动 GC/裁判/match manager")
     up.add_argument("--no-layout", action="store_true",
