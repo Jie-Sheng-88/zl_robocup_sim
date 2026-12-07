@@ -9,6 +9,8 @@ own-goal side, time to get behind the ball, decisions seen, the brain's `adjust5
   python3 tools/strategy/orbit_scenario.py all --robot robot_05 --brain-ws /path/to/brain_ws
   docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/orbit_scenario.py all"
 
+  ... --record DIR [--label NAME]     also record the sim's 3D view of every run (clips + sidecar json, see below)
+
 Needs the sim up with the robot standing and playing. If ROS is not sourced the script re-runs itself under this
 repo's ROS environment (see ab_match.py run_env). Domain 10 carries the poses, the ball and the brain strategy; the
 brain's /soccer/telemetry/events (domain 100) is read by a helper subprocess (this script with --events-helper) and
@@ -18,6 +20,14 @@ Frames: team A (robot_01..03) defends +x in the world, so its own frame is the w
 (x' = -x, y' = -y, th' = th + pi); team B (robot_04..06) own frame = world. /soccer/ground_truth_pose/<robot> is
 already in the robot's own frame for both teams (the sim's relay rotates team A); /sim/ball_pose and the
 /sim/set_* topics are in the world.
+
+Recording (--record DIR, a path the sim can write: in the container the repo is /ws/zl_robocup_sim): needs the sim
+with its window (not --headless). Per run, `<label>__<scenario>__<n>.mp4` (+ `.json` with scenario, n, label, result,
+end, observed, expected, t_behind, wobble) is written; the clip starts when the placement is verified and ends 1.5 s
+after the run, and the clip path is in the JSONL row. The view is centred on the ball, looking from the robot's own
+goal towards the opponent goal (own goal at the bottom of the image), 4.5 m away, 65 deg down. tools/strategy/
+side_by_side.py joins the clips of two brains. There is no randomness: placements, the order (scenario by scenario,
+`--repeat` times each) and the ball (at rest) are fixed, so two brains see identical runs; no seed is needed.
 """
 from __future__ import annotations
 
@@ -325,6 +335,8 @@ GC_PLAYING = 3
 PLACE_TIMEOUT = 2.0      # s: re-publish the placement until the robot / ball are seen there
 PLACE_TOL_ROBOT = 0.15   # m
 PLACE_TOL_BALL = 0.10    # m
+REC_TAIL = 1.5           # s: keep recording this long after a run ends
+CAM_DIST, CAM_ELEV = 4.5, -65.0   # recording camera: metres from the ball, degrees (negative = looking down)
 MIN_KICK_T = 0.3         # s: a kick decision this early after t0 is not taken as the end of the run
 
 
@@ -377,7 +389,38 @@ def gc_playing(node, robot: str, timeout: float = 10.0) -> str | None:
     return f"brain gc is {node.gc!r}, never PLAY within {timeout:.0f} s"
 
 
-def run_scenario(node, name: str, robot: str, events: EventStream, timeout: float) -> dict:
+def view_azimuth(team_a: bool) -> float:
+    """MuJoCo azimuth (deg) of a camera looking along the robot's attacking direction (own goal at the image bottom).
+    The camera looks along (cos az, sin az) in the world: team B attacks +x (az 0), team A attacks -x (az 180)."""
+    return 180.0 if team_a else 0.0
+
+
+class Recorder:
+    """Drives the sim's /sim/record and /sim/view for one clip per run (no-op when dir is None)."""
+
+    def __init__(self, node, out_dir: str | None, label: str):
+        self.node, self.dir, self.label, self.path, self.count = node, out_dir, label, None, 0
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+
+    def view(self, ball_world: tuple[float, float], team_a: bool) -> None:
+        if self.dir:
+            self.node.pub_view.publish(self.node.String(
+                data=f"{ball_world[0]:.3f} {ball_world[1]:.3f} 0.1 {CAM_DIST} {view_azimuth(team_a)} {CAM_ELEV}"))
+
+    def start(self, name: str, n: int) -> None:
+        if self.dir:
+            self.count += 1
+            self.path = os.path.join(self.dir, f"{self.label}__{name}__{n}.mp4")
+            self.node.pub_rec.publish(self.node.String(data=f"start {self.path}"))
+
+    def stop(self) -> None:
+        if self.dir and self.path:
+            self.node.pub_rec.publish(self.node.String(data="stop"))
+
+
+def run_scenario(node, name: str, robot: str, events: EventStream, timeout: float,
+                 rec: Recorder | None = None, n: int = 1) -> dict:
     import rclpy
     sc = SCENARIOS[name]
     team_a = is_team_a(robot)
@@ -390,6 +433,9 @@ def run_scenario(node, name: str, robot: str, events: EventStream, timeout: floa
         while time.monotonic() < end:
             rclpy.spin_once(node, timeout_sec=0.02)
 
+    if rec:
+        rec.path = None
+        rec.view(bw[:2], team_a)
     reason = gc_playing(node, robot)
     if reason:
         return dict(scenario=name, robot=robot, ts=time.strftime("%Y-%m-%dT%H:%M:%S"), passed=False, error=reason)
@@ -413,6 +459,8 @@ def run_scenario(node, name: str, robot: str, events: EventStream, timeout: floa
 
     node.dec = ""   # only decisions received from here on count
     t0 = time.monotonic()
+    if rec:
+        rec.start(name, n)
     rows, nxt, end = [], t0, "timeout"
     while time.monotonic() - t0 < timeout:
         spin(max(0.0, nxt - time.monotonic()))
@@ -431,10 +479,20 @@ def run_scenario(node, name: str, robot: str, events: EventStream, timeout: floa
         if node.dec in KICK_DECISIONS and t >= MIN_KICK_T:   # node.dec was cleared at t0: this one is fresh
             end = f"decision:{node.dec}"
             break
+    if rec and rec.path:
+        spin(REC_TAIL)
+        rec.stop()
+        spin(0.7)   # let ffmpeg finish the file before the next run
     res = analyse(sc, rows, events.since(t0), end)
     res["adjust5_events"] = events.adjust_events_since(t0)
     res["circle_back_dir"] = {str(k): v for k, v in sorted(Counter(events.circle_since(t0)).items())}
     res.update(scenario=name, robot=robot, ts=time.strftime("%Y-%m-%dT%H:%M:%S"), trace=rows[::5])
+    if rec and rec.path:
+        res["clip"] = rec.path
+        side = dict(scenario=name, n=n, order=rec.count, label=rec.label, result=res["result"], end=res["end"],
+                    observed=res["observed"], observed_dir=DIRS[res["observed"]], expected=res["expected"],
+                    t_behind=res["t_behind"], wobble=res["wobble_reversals"])
+        Path(rec.path[:-4] + ".json").write_text(json.dumps(side, indent=1) + "\n")
     return res
 
 
@@ -464,6 +522,9 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=15.0)
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--out", default=None, help="JSONL, one line per run (default results/orbit/<timestamp>.jsonl)")
+    ap.add_argument("--record", default=None, metavar="DIR", help="record the sim's 3D view of each run into DIR "
+                    "(a path the sim can write; needs the window, not --headless)")
+    ap.add_argument("--label", default=None, help="clip name prefix (default: the --brain-ws folder name)")
     ap.add_argument("--events-helper", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.events_helper:
@@ -493,12 +554,14 @@ def main() -> int:
 
     rclpy.init()
     node = Node("orbit_scenario")
-    node.Point, node.Pose2D, node.Vector3 = Point, Pose2D, Vector3
+    node.Point, node.Pose2D, node.Vector3, node.String = Point, Pose2D, Vector3, String
     rel = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
     num = args.robot.rsplit("_", 1)[1]
     node.pub_robot = node.create_publisher(Pose2D, f"/sim/set_robot_pose_{num}", rel)
     node.pub_ball = node.create_publisher(Point, "/sim/set_ball_pose", rel)
     node.pub_twist = node.create_publisher(Vector3, "/sim/set_ball_twist", rel)
+    node.pub_view = node.create_publisher(String, "/sim/view", rel)
+    node.pub_rec = node.create_publisher(String, "/sim/record", rel)
     node.pose = node.ball = None
     node.dec = ""
     node.gc = ""
@@ -556,9 +619,13 @@ def main() -> int:
             else:
                 print("[orbit] WARNING: could not switch the match manager's auto referee off "
                       f"(POST ok={ok}, auto={now}): goals may stall later runs", flush=True)
+        label = args.label or (Path(args.brain_ws).name if args.brain_ws else "brain")
+        rec = Recorder(node, args.record, label) if args.record else None
+        print(f"[orbit] order: {', '.join(f'{n} x{args.repeat}' for n in names)} (fixed placements, no randomness)"
+              + (f"; recording to {args.record} as {label}" if rec else ""), flush=True)
         for n in names:
-            for _ in range(args.repeat):
-                r = run_scenario(node, n, args.robot, events, args.timeout)
+            for k in range(1, args.repeat + 1):
+                r = run_scenario(node, n, args.robot, events, args.timeout, rec, k)
                 results.append(r)
                 print(summary(r), flush=True)
                 with out.open("a") as f:

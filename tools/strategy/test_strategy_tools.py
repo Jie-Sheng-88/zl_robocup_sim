@@ -281,5 +281,51 @@ class OrbitGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(o.wrap(rw[2] - math.atan2(bw[1] - rw[1], bw[0] - rw[0])), 0.0)
 
 
+class SideBySideTests(unittest.TestCase):
+    def setUp(self):
+        import side_by_side
+        self.s = side_by_side
+
+    def _c(self, sc, n, order, result="PASS", observed=1):
+        return dict(scenario=sc, n=n, order=order, result=result, observed=observed, path=f"{sc}_{n}.mp4")
+
+    def test_pairs_follow_the_recorded_order(self):
+        left = {(sc, n): self._c(sc, n, o) for o, (sc, n) in enumerate(
+            [("b", 1), ("b", 2), ("a", 1), ("a", 2)])}
+        right = {k: dict(v, result="FAIL") for k, v in left.items()}
+        pairs, missing = self.s.pair_clips(left, right)
+        self.assertEqual([k for k, _, _ in pairs], [("b", 1), ("b", 2), ("a", 1), ("a", 2)])
+        self.assertEqual(missing, [])
+        self.assertEqual(pairs[0][2]["result"], "FAIL")
+
+    def test_unpaired_clips_are_reported_not_paired(self):
+        left = {("a", 1): self._c("a", 1, 0), ("a", 2): self._c("a", 2, 1)}
+        right = {("a", 1): self._c("a", 1, 0), ("c", 1): self._c("c", 1, 1)}
+        pairs, missing = self.s.pair_clips(left, right)
+        self.assertEqual([k for k, _, _ in pairs], [("a", 1)])
+        self.assertEqual(missing, [("a", 2), ("c", 1)])
+
+    def test_labels(self):
+        self.assertEqual(self.s.label_text("main", dict(result="FAIL", observed=-1)), "main - FAIL (CW)")
+        self.assertEqual(self.s.label_text("PR", dict(result="PASS", observed_dir="CCW")), "PR - PASS (CCW)")
+        self.assertEqual(self.s.title_text(("goal-side-left", 2)), "goal-side-left - run 2")
+
+    def test_padding_ends_both_together(self):
+        pl, pr = self.s.pad_seconds(5.0, 8.5)
+        self.assertEqual((pl, pr), (3.5, 0.0))
+        self.assertEqual(self.s.pad_seconds(4.0, 4.0), (0.0, 0.0))
+
+    def test_load_clips_needs_the_mp4(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "x__a__1.json").write_text(json.dumps(dict(scenario="a", n=1, result="PASS")))
+            (d / "x__a__2.json").write_text(json.dumps(dict(scenario="a", n=2, result="PASS")))
+            (d / "x__a__1.mp4").write_bytes(b"")
+            (d / "junk.json").write_text("{")
+            self.assertEqual(list(self.s.load_clips(d)), [("a", 1)])
+
+
 if __name__ == "__main__":
     unittest.main()
