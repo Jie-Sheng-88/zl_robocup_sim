@@ -18,6 +18,20 @@ RoboCup 六机比赛独立仿真仓：MuJoCo 物理仿真 + 真值定位 + 比�
   未选中的机器人由仿真补丁冻结到场外。
 - **完整比赛**：自带 game_controller、边裁/摆球、referee_ui Web 面板与完整比赛状态机。
 
+## Brain A vs brain B
+
+To test a strategy change, run two brain workspaces against each other: team A on one (e.g. a feature branch),
+team B on the other (e.g. main). Build both, then:
+
+```bash
+./robocup_sim up --role all --brain-ws-a ~/brain_feature --brain-ws-b ~/brain_main
+# or: BRAIN_WS_A=~/brain_feature BRAIN_WS_B=~/brain_main ./robocup_sim up --role all
+```
+
+Each robot's brain is started from its team's workspace (default: `BRAIN_WS` / inventory `brain_ws`, as before).
+
+To play recorded A/B matches and keeper drills automatically, see [docs/strategy-testing.md](docs/strategy-testing.md).
+
 ## 环境要求
 
 | 项 | 要求 |
@@ -164,6 +178,7 @@ ros2 topic echo /robot_01/perception/ball --once
 |---|---|---|
 | `ZL_ROOT` 或 `inventory.yaml: hosts.<host>.zl_root` | `~/zl_robot` | zl_robot 运控工作区；需要 `install/setup.bash` 与 `robot_bringup` 的 `zl_robot_multi.launch.py` |
 | `BRAIN_WS` 或 `inventory.yaml: hosts.<host>.brain_ws` | `~/robocup_demo` | brain/策略工作区；需要 `install/setup.bash` 与 `brain` 包 |
+| `BRAIN_WS_A` / `BRAIN_WS_B`（或 `up --brain-ws-a/--brain-ws-b`） | 同 `BRAIN_WS` | 按队覆盖 brain 工作区 / per-team brain workspace (see below) |
 
 优先级：环境变量 > `inventory.yaml` > 默认路径；路径支持 `~` 与 `$VAR`。
 环境变量建议只在单机使用；多设备部署时请按主机在 `inventory.yaml` 中分别填写路径。

@@ -80,6 +80,18 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
   ball_preview_sub_ = master_node_->create_subscription<geometry_msgs::msg::Point>(
       "/sim/ball_preview", 10, std::bind(&SimZ01StdRobocup::HandleBallPreview, this, _1));
 
+  // Place a robot at a chosen world pose (x, y, theta), e.g. for test setups; applied in the physics thread.
+  for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
+    set_robot_pose_subs_.push_back(master_node_->create_subscription<geometry_msgs::msg::Pose2D>(
+        "/sim/set_robot_pose_0" + std::to_string(i + 1), 10,
+        [this, i](const geometry_msgs::msg::Pose2D::SharedPtr msg) {
+          robot_pose_req_[i][0].store(msg->x, std::memory_order_relaxed);
+          robot_pose_req_[i][1].store(msg->y, std::memory_order_relaxed);
+          robot_pose_req_[i][2].store(msg->theta, std::memory_order_relaxed);
+          robot_pose_mask_.fetch_or(1u << i, std::memory_order_acq_rel);
+        }));
+  }
+
   // ---- 重载 / 复位服务：回调只置原子请求位，真正的 qpos 写入在物理线程完成 ----
   reload_robot_srvs_.resize(RobotModelSpec::kRobotCount);
   for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
@@ -565,6 +577,22 @@ void SimZ01StdRobocup::ApplyPendingRequests(mjData* d) {
     changed = true;
     RCLCPP_INFO(master_node_->get_logger(), "ball reset: (%.2f, %.2f, %.2f)", ball_spawn_[0],
                 ball_spawn_[1], ball_spawn_[2]);
+  }
+  const std::uint32_t pose_mask = robot_pose_mask_.exchange(0, std::memory_order_acq_rel);
+  for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
+    if ((pose_mask & (1u << i)) == 0) {
+      continue;
+    }
+    SpawnPose pose;
+    pose.x = robot_pose_req_[i][0].load();
+    pose.y = robot_pose_req_[i][1].load();
+    pose.z = base_z_;
+    pose.yaw = robot_pose_req_[i][2].load();
+    if (robots_[i]->ResetBase(d, pose)) {
+      RCLCPP_INFO(master_node_->get_logger(), "robot_0%d placed: x=%.2f y=%.2f yaw=%.2f", i + 1, pose.x,
+                  pose.y, pose.yaw);
+      changed = true;
+    }
   }
   if (ball_pose_pending_.exchange(false, std::memory_order_acq_rel)) {
     const double xyz[3] = {ball_pose_req_[0].load(), ball_pose_req_[1].load(),

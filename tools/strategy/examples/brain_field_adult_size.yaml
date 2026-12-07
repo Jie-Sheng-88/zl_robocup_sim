@@ -1,0 +1,12 @@
+# Field configuration for the sim's pitch, for brains that read ~/agents/soccer/brain.yaml as their
+# last parameter layer (after config.yaml and config_local.yaml).
+#
+# Without it such a brain may default to a larger pitch and aim at goals that are further away than the sim's.
+# The "adult_size" field preset matches the sim's pitch.
+#
+# Use:  ab_match.py ... --brain-config tools/strategy/examples/brain_field_adult_size.yaml
+# (copied to ~/agents/soccer/brain.yaml before the brains start; no brain checkout is touched)
+brain_node:
+  ros__parameters:
+    game:
+      field_type: "adult_size"

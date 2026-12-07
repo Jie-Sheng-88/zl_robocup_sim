@@ -9,6 +9,9 @@
     ./robocup_sim up --role control    # 运控机：roster 中 control_host==本机 的机器人
     ./robocup_sim up --role brain      # 策略机：roster 中 brain_host==本机 的机器人
 
+Brain A vs brain B (each team its own brain workspace, e.g. a strategy branch against main):
+    ./robocup_sim up --role all --brain-ws-a ~/brain_feature --brain-ws-b ~/brain_main
+
 所有运行产物落在 runtime/<run_id>/（gitignore）。
 """
 from __future__ import annotations
@@ -489,9 +492,21 @@ def role_brain(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
         info(f"host {host} 没有分配 brain 机器人（跳过）")
         return
     brain_ws = external_path("BRAIN_WS", host_cfg.get("brain_ws"), DEFAULT_BRAIN_WS)
-    brain_setup = brain_ws / "install/setup.bash"
-    if not brain_setup.is_file():
-        die(f"brain 工作区未构建: {brain_setup}")
+    # Per-team workspaces (--brain-ws-a/--brain-ws-b, or BRAIN_WS_A/BRAIN_WS_B) override it for that team's robots.
+    team_ws = {}
+    for team in ("A", "B"):
+        raw = getattr(args, f"brain_ws_{team.lower()}", None) or os.environ.get(f"BRAIN_WS_{team}")
+        team_ws[team] = Path(os.path.expandvars(raw)).expanduser() if raw else brain_ws
+    setups = {}
+    for r in assigned:
+        ws = team_ws[str(r.get("team", "A")).upper()]
+        setup = ws / "install/setup.bash"
+        if not setup.is_file():
+            die(f"brain 工作区未构建 / brain workspace not built: {setup}")
+        setups[r["name"]] = setup
+    for team in ("A", "B"):
+        if any(str(r.get("team", "A")).upper() == team for r in assigned):
+            info(f"team {team} brain: {team_ws[team]}")
     match_ip = host_cfg.get("address", "127.0.0.1")
     for name, cfg in (inv.get("hosts") or {}).items():
         if "match" in (cfg.get("roles") or []):
@@ -516,7 +531,7 @@ def role_brain(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
                f"player_id:={int(r.get('player_id', 1))} role:={r.get('role', 'striker')} "
                f"odom_source:=legacy "
                f"sim_profile:={shlex.quote(str(profile))}")
-        spawn(pids, f"brain:{r['name']}", source_command([ROS_SETUP, str(brain_setup)], cmd),
+        spawn(pids, f"brain:{r['name']}", source_command([ROS_SETUP, str(setups[r['name']])], cmd),
               run_dir / f"logs/brain_{r['name']}.log", env)
 
 
@@ -807,6 +822,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="YOLO 配置（默认 configs/perception/yolo.yaml）")
     up.add_argument("--no-boundary", action="store_true",
                     help="--role sim 时不顺带启动 domain_bridge")
+    up.add_argument("--brain-ws-a", default=None,
+                    help="team A's brain workspace (env BRAIN_WS_A); default BRAIN_WS / inventory brain_ws")
+    up.add_argument("--brain-ws-b", default=None,
+                    help="team B's brain workspace (env BRAIN_WS_B); default BRAIN_WS / inventory brain_ws")
     up.add_argument("--no-match", action="store_true",
                     help="--role sim 时不顺带启动 GC/裁判/match manager")
     up.add_argument("--run-id", default=None,
