@@ -144,6 +144,40 @@ cd robocup_sim
 | `--host <name>` | 指定 inventory 主机；默认按本机 IP 匹配，匹配不到用第一个 host |
 | `--no-boundary` / `--no-match` | `--role sim` 时不顺带启动 boundary / 比赛管理 |
 
+## Running in Docker (any Linux host)
+
+The sim needs ROS 2 Humble. On a host without it (any other Ubuntu release, other distributions), `docker/sim.sh`
+builds and runs everything in a container. The repository and the brain workspaces stay on the host and are
+bind-mounted, so they build in place and keep their `install/` trees.
+
+Prerequisites:
+
+- Docker.
+- An extracted zl_robot release (the runtime); point `ZL_RUNTIME` at it (default
+  `$HOME/.cache/zl_robot/1.2.26/x/zl_robot-1.2.26-linux-amd64`). It is mounted read-only at `/opt/zl_robot`, never
+  copied into the image.
+- Brain workspaces (e.g. `zl_robocup_brain_demo`) checked out next to this repository, or anywhere under
+  `ZL_WORKSPACES` (default: this repository's parent directory; `ZL_BRAIN_WS` picks the default brain).
+
+```bash
+docker/sim.sh image                      # build the image (once)
+docker/sim.sh start                      # start the container (host network, X11 and NVIDIA GL forwarded if present)
+docker/sim.sh build-brain ../<brain_ws>  # build a brain workspace (incremental)
+docker/sim.sh build                      # build this repository (writes inventory.local.yaml)
+docker/sim.sh sim up --role all --robots "robot_01 robot_02 robot_03 robot_04 robot_05 robot_06"
+docker/sim.sh sim standup
+# open http://127.0.0.1:8090 and set the match state to PLAYING in the referee panel
+docker/sim.sh sim down
+docker/sim.sh stop                       # remove the container
+```
+
+`docker/sim.sh sim ARGS` runs `./robocup_sim ARGS` in the container; `docker/sim.sh exec CMD` and `docker/sim.sh shell`
+run anything else there. The strategy tools run the same way, e.g.
+`docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/ab_match.py ..."` (see
+[docs/strategy-testing.md](docs/strategy-testing.md)). `docker/sim.sh help` lists the settings (`ZL_IMAGE`,
+`ZL_CONTAINER`, `ZL_MEMORY`, `ZL_GUI`, `ZL_GPU`, `ZL_UI_FPS`, and `ZL_NVIDIA_LIBDIR` for a host whose NVIDIA
+driver was upgraded without a reboot).
+
 ## YOLO 感知（可选）
 
 `--ball-source yolo` 让仿真的球（以及同一模型的对手）来自头部相机检测，而不是中继真值。默认权重已随仓库提供（`configs/perception/sim_data_det_0126.onnx`，12 MB）；也可在 `configs/perception/yolo.yaml` 改 `model_path` 或用 `--yolo-model` 覆盖。默认 `gt` 行为不变。
