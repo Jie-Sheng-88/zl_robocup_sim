@@ -15,6 +15,8 @@
 | `/sim/goal_team_a`、`/sim/goal_team_b` | geometry_msgs/Point | sim |
 | `/sim/set_ball_pose`、`/sim/set_ball_twist` | geometry_msgs | match → sim |
 | `/sim/set_robot_pose_0N` | geometry_msgs/Pose2D（世界系 x, y, theta） | 工具 → sim（把该机器人站立放到指定位姿 / place the robot there, standing） |
+| `/sim/record` | std_msgs/String：`start <绝对路径>.mp4` / `stop` | 工具 → sim（录制 3D 视口：渲染线程 mjr_readPixels，≤30 fps，经 ffmpeg/libx264 写 mp4；视口尺寸变化则自动停止 / record the viewport to an mp4） |
+| `/sim/view` | std_msgs/String：`lookat_x lookat_y lookat_z distance azimuth elevation`（自由相机）或 `track <1-6> distance azimuth elevation` | 工具 → sim（设置窗口相机 / set the window camera） |
 | `/reload_robot_0N`、`/reload_all_robot`、`/reset_robot_0N`、`/reset_ball` | std_srvs/Trigger | 工具 → sim |
 
 ## zl 控制栈（域 10）

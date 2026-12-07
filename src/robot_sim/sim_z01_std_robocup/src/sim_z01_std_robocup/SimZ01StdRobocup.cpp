@@ -92,6 +92,54 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
         }));
   }
 
+  // Recording of the viewer: "start <absolute path>.mp4" / "stop". Only sets a request; the render thread does it.
+  record_sub_ = master_node_->create_subscription<std_msgs::msg::String>(
+      "/sim/record", 10, [this](const std_msgs::msg::String::SharedPtr msg) {
+        std::istringstream in(msg->data);
+        std::string cmd, path;
+        in >> cmd;
+        std::getline(in >> std::ws, path);
+        while (!path.empty() && (path.back() == ' ' || path.back() == '\r')) path.pop_back();
+        if (cmd == "start" && !path.empty()) {
+          RCLCPP_INFO(master_node_->get_logger(), "record start %s", path.c_str());
+          sim_->RequestRecordStart(path);
+        } else if (cmd == "stop") {
+          RCLCPP_INFO(master_node_->get_logger(), "record stop");
+          sim_->RequestRecordStop();
+        } else {
+          RCLCPP_WARN(master_node_->get_logger(), "/sim/record: expected 'start <path>' or 'stop', got '%s'",
+                      msg->data.c_str());
+        }
+      });
+  // Window camera: "lookat_x lookat_y lookat_z distance azimuth elevation" (free) or
+  // "track <robot 1-6> distance azimuth elevation".
+  view_sub_ = master_node_->create_subscription<std_msgs::msg::String>(
+      "/sim/view", 10, [this](const std_msgs::msg::String::SharedPtr msg) {
+        std::istringstream in(msg->data);
+        mj::Simulate::ViewRequest req;
+        std::string first;
+        in >> first;
+        bool ok = false;
+        if (first == "track") {
+          int idx = 0;
+          if (in >> idx >> req.distance >> req.azimuth >> req.elevation && idx >= 1 &&
+              idx <= RobotModelSpec::kRobotCount) {
+            req.track = true;
+            req.trackbodyid = robots_[idx - 1]->base_body_id();
+            ok = true;
+          }
+        } else {
+          std::istringstream all(msg->data);
+          ok = static_cast<bool>(all >> req.lookat[0] >> req.lookat[1] >> req.lookat[2] >> req.distance >>
+                                 req.azimuth >> req.elevation);
+        }
+        if (ok) {
+          sim_->RequestView(req);
+        } else {
+          RCLCPP_WARN(master_node_->get_logger(), "/sim/view: bad message '%s'", msg->data.c_str());
+        }
+      });
+
   // ---- 重载 / 复位服务：回调只置原子请求位，真正的 qpos 写入在物理线程完成 ----
   reload_robot_srvs_.resize(RobotModelSpec::kRobotCount);
   for (int i = 0; i < RobotModelSpec::kRobotCount; ++i) {
