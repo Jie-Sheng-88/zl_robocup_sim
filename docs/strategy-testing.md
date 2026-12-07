@@ -1,4 +1,4 @@
-# Strategy testing: A/B matches and keeper drills
+# Strategy testing: A/B matches, keeper drills and scenarios
 
 `tools/strategy/` plays recorded matches on this sim with a different brain workspace on each team, so you can
 compare a strategy change (a feature branch) against a baseline (main) with numbers instead of impressions. The
@@ -14,6 +14,10 @@ prefix; inside the container, give brain workspaces by their host path (they are
 | `keeper_drill.py` | Fires fixed, seeded shots at team A's goal. Started by `ab_match.py --keeper-drill`. |
 | `drill_report.py` | Grades each shot of a drill: goal, saved, blocked, wide, short, ... |
 | `compare.py` | Shot-by-shot paired comparison of two keepers that faced the same shots (McNemar). |
+| `scenario.py` | Runs a scenario file (YAML): places robots and ball, watches a brain, grades it, optionally records. |
+| `before_after.py` | One command: a scenario file on two brain workspaces, side-by-side video and `summary.md`. |
+| `side_by_side.py` | Joins the clips of two brains into one video (used by `before_after.py`). |
+| `orbit_scenario.py` | `scenario.py` on the built-in goal-side-orbit file (`scenarios/goal_side_orbit.yaml`). |
 
 ## Prerequisites
 
@@ -82,13 +86,92 @@ python3 tools/strategy/drill_report.py results/drill_feature_1
 ball's path at the shot, its closest approach, and the brain decisions it reported meanwhile. It writes
 `<tag>.drill.json` next to the inputs.
 
-## Placement scenarios: goal-side orbit
+## Placement scenarios (scenario files)
 
-`orbit_scenario.py` tests how a striker circles the ball. It teleports one robot and the ball to a start given in the
-robot's own field frame (own goal at x = -7, attacking +x) and watches the robot get behind the ball. Built for a
-brain whose `Adjust` (and Chase `circle_back`) orbits on the own-goal side: with the robot ahead of or beside the ball
-(|deltaDir| > 90 deg) it latches the arc that passes between the ball and its own goal (CCW on the right side of the
-pitch, y < 0; CW on the left), releases below 60 deg, and keeps the shorter arc for small corrections.
+`scenario.py FILE.yaml` teleports one or more robots and the ball to starts given in the robot's own field frame (own
+goal at x = -7, attacking +x), lets the brain play, and grades what it does. Everything about a test lives in the
+YAML file, so testing a new brain change means writing a file, not code. Run it with the sim up and the robots
+standing and playing (e.g. `docker/sim.sh up --robots robot_05 --brain-ws-b <your brain workspace> --no-layout`):
+
+```bash
+docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/scenario.py tools/strategy/scenarios/example_decisions.yaml --list"
+docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/scenario.py FILE.yaml all --repeat 3"
+docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/scenario.py FILE.yaml NAME --timeout 20"
+```
+
+Usage: `scenario.py FILE.yaml [NAME|all] [--repeat N] [--brain-ws WS] [--record DIR --label L] [--list]`. More options:
+`--robot` and `--timeout` (override the file's for every scenario), `--brain-ws` (default `$BRAIN_WS`, else `brain_ws`
+of `inventory.local.yaml`; only for the optional telemetry of the `orbit` check), `--out` (JSONL, one line per run,
+default `results/scenario/<file stem>_<timestamp>.jsonl`). Exit status is non-zero if any run fails.
+
+### Scenario file format
+
+```yaml
+description: "..."            # what the change does and what to look for (goes into the before/after summary)
+robots_needed: [robot_05]     # robots that must be up; the runner waits for /soccer/brain_strategy/<r> or ground truth of each
+defaults:                     # applied to every scenario unless it sets the same field
+  robot: robot_05             # the robot being graded (its decisions, pose and team frame are used)
+  timeout: 15                 # seconds per run
+  view: {distance: 4.5, elevation: -65}
+scenarios:
+  goal-side-right:            # the name used on the command line and in clip names
+    desc: "..."
+    ball: [1.0, -2.0]         # own field frame of `robot` (own goal at x = -7)
+    robot: {r: 0.92, phi: 0.2}   # one of three forms, see below
+    others:                   # optional extra robots, each in ITS OWN team's field frame
+      - {robot: robot_02, x: 2.0, y: -1.0, th: 3.14}    # (must also be in robots_needed)
+    gc: {kick_off: own}       # own | opponent (default own): who kicks off; the GameController is set to PLAYING
+    check: {type: orbit, expect: +1}
+    view: {center: ball}
+```
+
+Robot start poses (all in the robot's own field frame, angles in radians):
+
+| Form | Meaning |
+|---|---|
+| `{r: 0.92, phi: 0.2}` | polar from the ball: `r` metres away at angle `phi` seen from the ball, facing the ball |
+| `{phi_off: 0.7, r: 0.6}` | like polar, but `phi_off` is measured from the spot behind the ball (on the line from the ball to the opponent goal centre) |
+| `{x: -1.5, y: 0.0, th: 0.0}` | absolute position and heading |
+
+Checks (`check.type`):
+
+| Type | Fields | Verdict |
+|---|---|---|
+| `orbit` | `expect: +1 \| -1 \| short` | the striker-orbit grading described below |
+| `decisions` | `must_see: [..]`, `must_not_see: [..]`, `end_on: [..]`, `min_time: s` | PASS if every `must_see` decision appeared and no `must_not_see` one did. The run ends early when an `end_on` decision is current after `min_time` seconds, else at the timeout. To require that the run reaches that decision, list it in `must_see` too. |
+| `watch` | none | no verdict (result `WATCH`): record and report only |
+
+Every check reports the decision counts (every strategy message of the run, not only the 10 Hz samples), the ball's
+largest displacement from its start, the robot's path length and why the run ended (`end`: `timeout`, `behind`,
+`decision:<name>`). `view` sets the recording camera: `center: ball` (default) or `lookat: [x, y]` (own frame), with
+`distance` (m, default 4.5), `elevation` (deg, negative = looking down, default -65) and `azimuth_own` (deg, 0 = looking
+along the robot's attack direction, own goal at the bottom of the image; positive turns counter-clockwise seen from
+above). A bad field gives an error naming the file and the field (unknown fields are rejected, so typos do not pass
+silently). `scenarios/example_decisions.yaml` is a small `decisions` example to copy.
+
+Placement is verified: the tool re-sends it until the robot is seen within 0.15 m and the ball within 0.1 m of the
+placed values (the `others` are placed with it but not verified), and only decisions received after that count. A run
+that cannot be set up (GameController not PLAY, teleport not seen within 2 s) is a FAIL with the reason. The robot may
+still be moving when it is placed; that is fine. The sim is not deterministic, so use `--repeat`.
+
+Referee: so that a run never depends on how the previous one ended (a goal puts the GameController in READY with the
+other team kicking off), the tool turns the match manager's auto referee off (restored at exit) and, before every run,
+sets the GameController to PLAYING with the kick-off team given by `gc.kick_off` through the panel (`:8090`), then waits
+until the brain reports `gc` PLAY. If that never happens, the run is a FAIL with the reason.
+
+Recording: `--record DIR --label L` (DIR a path the sim can write: in the container the repo is `/ws/zl_robocup_sim`;
+needs the sim's window, not `--headless`) writes one clip per run, `<L>__<scenario>__<n>.mp4`, plus a sidecar `.json`
+(scenario, n, label, result, end, a one-line `summary`, ...). The clip starts when the placement is verified and ends
+1.5 s after the run.
+
+### The built-in orbit scenarios: goal-side orbit
+
+`orbit_scenario.py` is `scenario.py` on `scenarios/goal_side_orbit.yaml` (same options as before:
+`orbit_scenario.py all --robot robot_05`, `--repeat`, `--record`, default JSONL `results/orbit/<timestamp>.jsonl`).
+It tests how a striker circles the ball. Built for a brain whose `Adjust` (and Chase `circle_back`) orbits on the
+own-goal side: with the robot ahead of or beside the ball (|deltaDir| > 90 deg) it latches the arc that passes between
+the ball and its own goal (CCW on the right side of the pitch, y < 0; CW on the left), releases below 60 deg, and keeps
+the shorter arc for small corrections.
 
 ![Goal-side orbit sketch](images/goal-side-orbit.png)
 
@@ -101,20 +184,14 @@ touch-line arc (the shorter one, which the old rule took).
 | `goal-side-left` | mirror: ball (1, +2), angle -0.2 rad | CW |
 | `behind-ball` | ball (1, -2); robot 0.6 m away, 0.7 rad (40 deg) off the spot behind the ball | no latch, shorter arc, no wobble |
 
-Scenarios are a dict at the top of the script; add more there. Run (sim up with only the striker, e.g.
-`docker/sim.sh up --robots robot_05 --brain-ws-b <your brain workspace> --no-layout`):
-
 ```bash
 docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/orbit_scenario.py all"
 docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/orbit_scenario.py goal-side-right --repeat 3 --timeout 20"
 ```
 
-Options: `--robot` (default `robot_05`), `--brain-ws` (default `$BRAIN_WS`, else `brain_ws` of `inventory.local.yaml`;
-only for the optional telemetry), `--timeout` (s per run, default 15), `--repeat`, `--out` (JSONL, one line per run,
-default `results/orbit/<timestamp>.jsonl`), `--list`. Exit status is non-zero if any run fails.
-
-A run ends at the timeout, when the decision becomes a kick (`kick`, `auto_visual_kick`, `cross`, `kickoff_walk`), or
-when the robot is behind the ball (within 0.35 rad of the kick line, closer than 0.7 m). Per run it prints:
+An `orbit` run ends at the timeout, when the decision becomes a kick (`kick`, `auto_visual_kick`, `cross`,
+`kickoff_walk`), or when the robot is behind the ball (within 0.35 rad of the kick line, closer than 0.7 m). Per run it
+prints:
 
 - observed orbit direction: the net change of the robot's angle around the ball (from ground truth) until it first
   gets within 0.35 rad of the spot behind the ball, next to the shorter-arc direction (what the old rule does);
@@ -128,24 +205,60 @@ when the robot is behind the ball (within 0.35 rad of the kick line, closer than
 - wobble: sign reversals of the angular velocity (|dphi| > 0.03 rad per 0.2 s) and the largest deviation from the kick
   line after first arriving; and the ball's displacement (flagged above 0.3 m: the robot shoved it).
 
-Each run also records why it ended (`end`): `behind`, `timeout` or `decision:<dec>`.
+Verdicts of the `orbit` check:
 
-- PASS, +1 / -1 scenarios: the robot got behind the ball (arrived), in the expected direction, via the own-goal side.
+- PASS, `expect: +1` / `-1`: the robot got behind the ball (arrived), in the expected direction, via the own-goal side.
   Not arriving (timeout, or a kick decision first) is a FAIL, shown with its `end` reason.
-- `behind-ball`: PASS if the net direction is the shorter arc, with at most 2 reversals, and the robot arrived, or a
-  kick decision ended the run after it had orbited at least 0.1 rad. If a kick decision ended the run before it moved
-  (the brain handed to the vision kick at once, `handed to the kick before Adjust moved`) the result is INCONCLUSIVE,
-  not PASS; anything else is FAIL.
-- A run that cannot be set up (GameController not PLAY, teleport not seen within 2 s) is a FAIL with the reason.
-- Placement is verified: the tool re-sends it until the robot is seen within 0.15 m and the ball within 0.1 m of the
-  placed values, and only decisions received after that count (an old `kickoff_walk` cannot end a run).
+- `expect: short` (`behind-ball`): PASS if the net direction is the shorter arc, with at most 2 reversals, and the robot
+  arrived, or a kick decision ended the run after it had orbited at least 0.1 rad. If a kick decision ended the run
+  before it moved (the brain handed to the vision kick at once, `handed to the kick before Adjust moved`) the result is
+  INCONCLUSIVE, not PASS; anything else is FAIL.
 
-The robot may still be moving when it is placed; that is fine. The sim is not deterministic, so use `--repeat`.
+## Before/after scenario test for a brain PR
 
-Referee: so that a run never depends on how the previous one ended (a goal puts the GameController in READY with the
-other team kicking off), the tool turns the match manager's auto referee off (restored at exit) and, before every run,
-sets the GameController to PLAYING with the robot's team kicking off through the panel (`:8090`), then waits until the
-brain reports `gc` PLAY. If that never happens, the run is a FAIL with the reason.
+`before_after.py` turns "does this brain PR do what it claims?" into one command: the same scenario file runs on the
+baseline brain and on the PR's brain, and you get a side-by-side video and a table to paste into the PR. Run it on the
+host (it drives `docker/sim.sh`, needs ffmpeg, and needs a display for the sim's window; `DISPLAY` defaults to `:0`).
+
+1. Build both brain workspaces, each a separate checkout (baseline and PR), under `ZL_WORKSPACES` (default: this repo's
+   parent folder):
+   ```bash
+   docker/sim.sh build-brain ../brain_main --cmake-args -DENABLE_RERUN=OFF
+   docker/sim.sh build-brain ../brain_pr   --cmake-args -DENABLE_RERUN=OFF
+   ```
+   `-DENABLE_RERUN=OFF` because the `build.sh` of some brain workspaces forces an optional Rerun C++ recorder that the
+   container image does not have. `--build` on `before_after.py` runs these two builds first. A workspace without
+   `install/setup.bash`, or outside `ZL_WORKSPACES`, is refused with an explanation.
+2. Write the scenario file for the PR (copy `scenarios/example_decisions.yaml` or `scenarios/goal_side_orbit.yaml`):
+   describe in `description` what the PR changes and what to look for, and one scenario per situation, with a `check`.
+   Check it with `scenario.py FILE.yaml --list` (no sim needed).
+3. Run:
+   ```bash
+   python3 tools/strategy/before_after.py --scenarios my_pr.yaml --before ../brain_main --after ../brain_pr \
+       --before-label main --after-label "PR #9" --repeat 2
+   ```
+   Options: `--robots "robot_05"` (default: `robots_needed` of the file), `--repeat N`, `--only NAME`, `--out DIR`
+   (default `results/before_after/<file stem>_<timestamp>`; must be under this repo), `--build`.
+
+For each side, in turn, it runs `docker/sim.sh down`, then `docker/sim.sh up --robots ... --brain-ws-a WS --brain-ws-b WS
+--no-layout`, checks that every `brain_node` process runs from that workspace (otherwise it aborts: you would be
+comparing a brain with itself), then runs `scenario.py` with `--record`. It then joins the clips and writes the
+summary. The sim is left up on the AFTER brain (`docker/sim.sh down` stops it).
+
+What you get in the output folder:
+
+| File | Contents |
+|---|---|
+| `side_by_side.mp4` | before on the left, after on the right, one pair per scenario run, each labelled with its verdict, with the scenario name, run number and a timer |
+| `summary.md` | markdown to paste into the PR comment: the file's description, both workspaces' last commit, a table (scenario, run, before result, after result, key numbers) and the pass counts |
+| `before/`, `after/` | the clips, their sidecars, `runs.jsonl` (one row per run) and `scenario.log` |
+
+Reading the verdicts: PASS / FAIL come from each scenario's check. The sim is not deterministic, so look at all runs
+(`--repeat 2` or more), not one; a change shows as FAIL before and PASS after, in most runs. INCONCLUSIVE means the
+brain handed over to the kick before the behaviour could be seen. WATCH means the scenario has no verdict: look at the
+video. A FAIL with `(error)` is a run that could not be set up (see its reason in the key numbers); it says nothing about
+the brain. The key numbers are the decisions seen, the ball's displacement and the robot's path, plus the orbit
+direction for `orbit` checks. Placements, order and ball are fixed, so both brains see identical runs.
 
 ## Comparing two keepers
 
