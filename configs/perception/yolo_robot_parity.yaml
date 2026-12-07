@@ -1,0 +1,59 @@
+# YOLO perception with the preprocessing and thresholds of the robot's vision node, so the boxes in
+# /<robot>/soccer/debug/detection_img are comparable with an on-robot recording.
+#   robocup_sim up --yolo --yolo-config configs/perception/yolo_robot_parity.yaml
+#
+# Differences that remain:
+#  - The robot runs its own TensorRT engine; this uses the bundled sim ONNX (or whatever --yolo-model
+#    points at). For a like-for-like comparison pass --yolo-model with an ONNX export of the robot's model.
+#  - Class 9 is named BRMarker here (Shoe on the robot); the other eight classes are identical.
+#  - The sim renders the images; the robot's come from a real camera.
+model_path: "sim_data_det_0126.onnx"
+threads: 4
+
+# Robot preprocessing: BGR -> RGB, long side resized to the model input, zero padding right and
+# bottom (top-left anchored), / 255.
+letterbox: top_left
+channel_order: rgb
+
+# Robot thresholds: confidence 0.2, NMS 0.4, then a floor per class.
+confidence: 0.2
+nms: 0.4
+class_confidence:
+  Ball: 0.7
+  Goalpost: 0.4
+  LCross: 0.4
+  TCross: 0.4
+  XCross: 0.4
+  PenaltyPoint: 0.5
+  Opponent: 0.6
+  Person: 0.6
+  BRMarker: 0.4
+
+# The robot's debug image: 15 fps, jpeg quality 70, full size.
+debug_image:
+  enabled: true
+  hz: 15
+  quality: 70
+  scale: 1.0
+
+classnames: [Ball, Goalpost, LCross, TCross, XCross, PenaltyPoint, Opponent, Person, BRMarker]
+ball_class: Ball
+opponent_classes: [Opponent, Person]
+publish_obstacles: true
+
+# Camera pose in the base/torso frame: same as yolo.yaml.
+head_to_base_topic: "/robot/head_to_base/{robot}"
+
+head:
+  joint_states: "/{robot}/driver/joint_states"
+  yaw_joint: head_yaw
+  pitch_joint: head_pitch
+  head_yaw_offset: [0.0005, 0.0, 0.325]
+  head_pitch_offset: [0.0, 0.0, 0.054]
+  camera_offset: [0.065162, 0.0, 0.0934945]
+  camera_tilt: 0.628319
+
+camera:
+  color: "/{robot}/camera/color/image_raw"
+  depth: "/{robot}/camera/depth/image_rect_raw"
+  info: "/{robot}/camera/color/camera_info"
