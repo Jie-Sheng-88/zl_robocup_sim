@@ -148,7 +148,9 @@ class Recorder(Node):
         with self.lock:
             if self.ball is None or not self.pose:
                 return
-            state = STATES.get(int(self.gc.state), "UNKNOWN") if self.gc is not None else "PLAYING"
+            if self.gc is None:  # no game state yet: don't guess PLAYING (it wrote a stray row before kick-off)
+                return
+            state = STATES.get(int(self.gc.state), "UNKNOWN")
             if state == "PLAYING":
                 self.play_s += dt
             if state != "PLAYING" and not self.trace_all:
