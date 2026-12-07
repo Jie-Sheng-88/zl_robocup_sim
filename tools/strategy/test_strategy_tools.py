@@ -521,5 +521,237 @@ class SideBySideTests(unittest.TestCase):
             self.assertEqual(list(self.s.load_clips(d)), [("a", 1)])
 
 
+def _row(t, ball, robots, score=(0, 0), vel=(0.0, 0.0)):
+    """A trace row in team A's frame. robots: [(name, team, x, y, decision)] in the trace frame."""
+    return {"t": round(t, 3), "ball": {"x": ball[0], "y": ball[1], "vx": vel[0], "vy": vel[1]},
+            "robots": [{"robot": n, "team": tm, "x": x, "y": y, "theta": 0.0, "decision": d, "player_role": "striker"}
+                       for n, tm, x, y, d in robots],
+            "state": "PLAYING", "score": {"home": score[0], "away": score[1]}, "sim_t": t}
+
+
+def _orbit_rows(team, direction, ball=(1.0, -2.0), phi0=0.2, steps=40, r=0.9, opp=None, dec="adjust"):
+    """The robot of `team` circles the ball (own-frame coordinates) from phi0, sweeping `direction` * 0.1 rad a step.
+    An idle opponent sits far away unless opp (own-frame of the OTHER team) is given as a function of the step."""
+    import highlights as hl
+    name, other = ("robot_05", "robot_02") if team == "away" else ("robot_02", "robot_05")
+    other_team = "home" if team == "away" else "away"
+    rows = []
+    for i in range(steps):
+        phi = phi0 + direction * 0.1 * i
+        rx, ry = ball[0] + r * math.cos(phi), ball[1] + r * math.sin(phi)
+        tx, ty = hl.own_xy(team, rx, ry)
+        bx, by = hl.own_xy(team, *ball)
+        ox, oy = hl.own_xy(team, *(opp(i) if opp else (-5.0, 3.0)))
+        rows.append(_row(i * 0.1, (bx, by), [(name, team, tx, ty, dec), (other, other_team, ox, oy, "assist")]))
+    return rows
+
+
+class HighlightsTests(unittest.TestCase):
+    def setUp(self):
+        import highlights
+        self.h = highlights
+
+    def test_goal_side_and_touchline_orbits_both_teams(self):
+        # ball (1,-2) in the own frame, robot ahead of it at 0.2 rad: the own goal side is the CCW arc (docs sketch)
+        for team in ("away", "home"):
+            goal = self.h.detect_orbits(_orbit_rows(team, +1))
+            self.assertEqual(len(goal), 1, team)
+            self.assertEqual((goal[0]["side"], goal[0]["dir"], goal[0]["team"]), ("goal", 1, team))
+            self.assertEqual(goal[0]["end"], "behind")
+            self.assertTrue(2.0 < goal[0]["behind_s"] < 3.5, goal[0]["behind_s"])
+            self.assertFalse(goal[0]["lost"])
+            short = self.h.detect_orbits(_orbit_rows(team, -1))
+            self.assertEqual(len(short), 1, team)
+            self.assertEqual((short[0]["side"], short[0]["dir"]), ("touchline", -1))
+
+    def test_mirrored_ball_flips_the_goal_side_direction(self):
+        # ball on the left (y = +2): the own-goal arc is CW
+        rows = self.h.detect_orbits(_orbit_rows("away", -1, ball=(1.0, 2.0), phi0=-0.2))
+        self.assertEqual((rows[0]["side"], rows[0]["dir"]), ("goal", -1))
+
+    def test_orbit_needs_the_decision_family_and_ends_when_it_leaves(self):
+        self.assertEqual(self.h.detect_orbits(_orbit_rows("away", +1, dec="assist")), [])
+        rows = _orbit_rows("away", +1)
+        for r in rows[10:]:
+            r["robots"][0]["decision"] = "kick"
+        o = self.h.detect_orbits(rows)
+        self.assertEqual((len(o), o[0]["end"], o[0]["behind_s"]), (1, "left_family", None))
+
+    def test_orbit_not_started_when_behind_or_far(self):
+        # already behind the ball (phi near the spot behind): no moment
+        import scenario as sc
+        beh = sc.behind_angle((1.0, -2.0))
+        self.assertEqual(self.h.detect_orbits(_orbit_rows("away", +1, phi0=beh, steps=5)), [])
+        self.assertEqual(self.h.detect_orbits(_orbit_rows("away", +1, r=2.0)), [])
+
+    def test_lost_the_ball_when_an_opponent_gets_within_half_a_metre(self):
+        rows = self.h.detect_orbits(_orbit_rows("away", +1, opp=lambda i: (1.0, -2.0) if i > 5 else (-5.0, 3.0)))
+        self.assertTrue(rows[0]["lost"])
+
+    def test_no_clear_side_for_a_tiny_sweep(self):
+        o = self.h.detect_orbits(_orbit_rows("away", +1, steps=40))
+        rows = _orbit_rows("away", +1, steps=40)
+        for i, r in enumerate(rows):  # robot hovers at the start angle
+            r["robots"][0]["x"], r["robots"][0]["y"] = rows[0]["robots"][0]["x"], rows[0]["robots"][0]["y"]
+        hov = self.h.detect_orbits(rows)
+        self.assertEqual(len(o), 1)
+        self.assertEqual(hov[0]["side"], "none")
+
+    def test_goal_detection_and_scorer(self):
+        rows = [_row(i * 0.1, (0.0, 0.0), [("robot_02", "home", 0, 0, "x"), ("robot_05", "away", 1, 0, "x")],
+                     score=(0, 1 if i >= 50 else 0)) for i in range(80)]
+        g = self.h.detect_goals(rows)
+        self.assertEqual([(e["team"], e["t0"], e["score"], e["goal_x_w"]) for e in g], [("away", 5.0, "0-1", 7.0)])
+
+    def test_shot_detection(self):
+        def ball_rows(vx, vy, x0, y0, n=3, t0=0.0, start=0):
+            return [_row(t0 + i * 0.1, (x0 + vx * 0.1 * i, y0 + vy * 0.1 * i), [("robot_02", "home", x0 - 0.3, y0, "kick")],
+                         vel=(vx, vy)) for i in range(n)]
+        # toward +x (team A's goal to attack), on target
+        shot = self.h.detect_shots(ball_rows(4.0, 0.1, 3.0, 0.2))
+        self.assertEqual([(s["team"], s["robot"], s["goal_x_w"]) for s in shot], [("home", "robot_02", -7.0)])
+        # a slow roll, a wide one, and one that would cross too late
+        self.assertEqual(self.h.detect_shots(ball_rows(1.5, 0.0, 3.0, 0.0)), [])
+        self.assertEqual(self.h.detect_shots(ball_rows(4.0, 0.0, 3.0, 2.5)), [])
+        self.assertEqual(self.h.detect_shots(ball_rows(2.1, 0.0, -6.0, 0.0)), [])
+        # toward -x is team B's; two within 2 s are one shot, a third 3 s later is another
+        rows = ball_rows(-4.0, 0.0, -3.0, 0.0, n=3) + ball_rows(-4.0, 0.0, -3.0, 0.0, n=3, t0=1.0) \
+            + ball_rows(-4.0, 0.0, -3.0, 0.0, n=3, t0=3.5)
+        s = self.h.detect_shots(rows)
+        self.assertEqual([(e["team"], e["t0"], e["goal_x_w"]) for e in s], [("away", 0.0, 7.0), ("away", 3.5, 7.0)])
+
+    def test_stats(self):
+        rows = _orbit_rows("away", +1)
+        o = self.h.detect_orbits(rows) + self.h.detect_orbits(_orbit_rows("home", -1))
+        st = self.h.match_stats(rows, o, [], [])
+        self.assertEqual((st["away"]["orbits"], st["away"]["goal_side_pct"], st["home"]["goal_side_pct"]), (1, 100.0, 0.0))
+        self.assertEqual(st["home"]["got_behind_pct"], 100.0)
+        self.assertEqual(st["away"]["lost_pct"], 0.0)
+        self.assertIsNone(self.h.match_stats(rows, [], [], [])["away"]["goal_side_pct"])
+        # the away robot hugs the ball: it has the possession; the ball is at x ~ 1 in A's frame, B's own goal at +7
+        self.assertGreater(st["away"]["possession_pct"], 90)
+        self.assertAlmostEqual(st["away"]["possession_pct"] + st["home"]["possession_pct"], 100.0, places=1)
+
+    def test_world_frame_camera_puts_the_own_goal_at_the_bottom(self):
+        self.assertEqual(self.h.attack_azimuth("away"), 0.0)     # B's own frame is the world: attacks +x
+        self.assertEqual(self.h.attack_azimuth("home"), 180.0)   # A attacks world -x
+        self.assertEqual((self.h.own_goal_world_x("away"), self.h.own_goal_world_x("home")), (-7.0, 7.0))
+        self.assertEqual(self.h.world_xy(2.0, -1.0), (-2.0, 1.0))
+        self.assertEqual(self.h.full_match_shot(0, 10)["camera"]["azimuth"], 0.0)
+
+    def test_build_clips_for_an_orbit(self):
+        for team, az, goal in (("away", 0.0, -7.0), ("home", 180.0, 7.0)):
+            ev = self.h.detect_orbits(_orbit_rows(team, +1))[0]
+            clips = self.h.build_clips(ev, 100.0, 103.0, 0.0, 500.0)
+            self.assertEqual([c["angle"] for c in clips], ["wide", "close-up 0.5x", "behind robot"])
+            wide, close, behind = (c["shot"] for c in clips)
+            self.assertEqual((wide["camera"]["type"], wide["camera"]["azimuth"], wide["camera"]["elevation"]), ("free", az, -70.0))
+            self.assertEqual(close["camera"]["type"], "track")
+            self.assertEqual(close["camera"]["body"], ev["robot"])
+            self.assertEqual(behind["camera"]["robot"], ev["robot"])
+            self.assertEqual(close["speed"], 0.5)
+            for s in (wide, close, behind):
+                self.assertEqual(s["guard"], {"own_goal_x": goal})
+                self.assertEqual((s["focus_robot"], s["trail_s"]), (ev["robot"], 5.0))
+                self.assertLess(s["t0"], s["t1"])
+            # the world-frame ball is the rotated trace ball (team B: its own frame)
+            self.assertEqual(ev["ball_w0"], self.h.world_xy(*self.h.own_xy(team, 1.0, -2.0)))
+
+    def test_build_clips_for_a_shot_and_the_log_span(self):
+        ev = {"kind": "shot", "team": "home", "robot": "robot_02", "ball_w0": (1.0, 0.5), "goal_x_w": -7.0}
+        clips = self.h.build_clips(ev, 10.0, 10.0, 8.0, 50.0)
+        self.assertEqual([c["angle"] for c in clips], ["wide", "behind the goal"])
+        self.assertEqual(clips[0]["shot"]["camera"]["azimuth"], 180.0)
+        goal_cam = clips[1]["shot"]["camera"]
+        self.assertEqual(goal_cam["azimuth"], 0.0)    # camera behind the -x goal looks along +x
+        self.assertGreaterEqual(clips[0]["shot"]["t0"], 8.0)   # clamped into the log
+        json_ok = __import__("json").dumps([c["shot"] for c in clips])
+        self.assertIn("own_goal_x", json_ok)
+
+    def test_selection_prefers_team_b_and_the_contrasting_orbits(self):
+        def orb(team, side, behind, lost, i):
+            return {"kind": "orbit", "team": team, "side": side, "behind_s": behind, "lost": lost, "i0": i, "i1": i + 5,
+                    "t0": float(i), "t1": float(i + 5)}
+        orbits = [orb("home", "touchline", 8.0, True, 1), orb("away", "goal", 2.0, False, 2),
+                  orb("away", "touchline", 6.0, True, 3), orb("away", "none", None, False, 4)]
+        base = self.h.select_highlights([dict(o) for o in orbits], [], [], "baseline", max_orbits=2)
+        self.assertEqual([o["i0"] for o in base], [2, 3])
+        var = self.h.select_highlights([dict(o) for o in orbits], [], [], "variant", max_orbits=1)
+        self.assertEqual([o["i0"] for o in var], [2])
+        goals = [{"kind": "goal", "team": "away", "i0": 40, "t0": 4.0}]
+        shots = [{"kind": "shot", "team": "away", "i0": 38, "t0": 3.8, "speed": 5.0},
+                 {"kind": "shot", "team": "home", "i0": 90, "t0": 9.0, "speed": 3.0}]
+        sel = self.h.select_highlights([], goals, shots, "baseline")
+        self.assertEqual([e["kind"] for e in sel], ["goal", "shot"])   # the shot in the goal's window is not repeated
+
+    def test_event_text(self):
+        o = {"kind": "orbit", "team": "away", "role": "striker", "side": "goal", "behind_s": 2.4, "lost": False}
+        self.assertEqual(self.h.event_text(o, "main", "PR"), "Team B (PR) striker - orbit: goal side, behind in 2.4 s")
+        o.update(team="home", side="touchline", behind_s=None, lost=True)
+        self.assertEqual(self.h.event_text(o, "main", "PR"),
+                         "Team A (main) striker - orbit: touchline side, did not get behind, lost the ball")
+
+    def test_clock_text_is_a_drawtext_expansion(self):
+        t = self.h.clock_text(75.0, 0.5)
+        self.assertIn("%{eif:trunc((75.000+t*0.5)/60):d:2}", t)
+
+    def test_state_log_times_and_row_mapping(self):
+        import json
+        import struct
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "meta.json").write_text(json.dumps({"nq": 2, "robots": [{"name": "robot_01"}]}))
+            with open(d / "state.bin", "wb") as f:
+                f.write(b"ZLST" + struct.pack("<Ii", 1, 2))
+                for i in range(10):   # sim time 100 + i/30, wall 1000 + i/30 * 2 (a slow sim)
+                    f.write(struct.pack("<dddd", 100 + i / 30, 1000 + i / 15, 0.0, 0.0))
+            sl = self.h.StateLog(d)
+            self.assertAlmostEqual(sl.first, 100.0)
+            self.assertAlmostEqual(sl.sim_of_wall(1000 + 4 / 15), 100 + 4 / 30)
+            rows = [{"t": 0.0, "wall": 1000.0}, {"t": 0.1, "wall": 1000.2}, {"t": 5.0}]
+            sims = self.h.rows_sim_times(rows, sl.first, sl.last, sl.sim_of_wall)
+            self.assertAlmostEqual(sims[1], 100 + 0.1)      # 0.2 s of wall = 0.1 s of sim
+            self.assertAlmostEqual(sims[2], sl.last)        # clamped into the log
+
+    def test_stats_table_and_headline(self):
+        rows = _orbit_rows("away", +1)
+        o = self.h.detect_orbits(rows)
+        st = self.h.match_stats(rows, o, [], [])
+        ms = [{"n": 1, "b_name": "main", "stats": st}, {"n": 2, "b_name": "PR", "stats": st}]
+        table = self.h.stats_table_lines(ms, "main")
+        self.assertEqual(len(table), 1 + len(self.h.METRICS))
+        self.assertIn("M2 B (PR)", table[0])
+        head = self.h.headline_lines(ms[0], ms[1], "main")
+        self.assertTrue(any(l.startswith("Orbits via goal side %") and "100" in l for l in head))
+
+    def test_resolve_prefix(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "m_1.trace.jsonl").write_text("")
+            self.assertEqual(self.h.resolve_prefix(d), d / "m_1")
+            self.assertEqual(self.h.resolve_prefix(d / "m_1.trace.jsonl"), d / "m_1")
+
+
+class MatchCompareTests(unittest.TestCase):
+    def test_brain_problems(self):
+        import match_compare as mc
+        main, pr = "/w/main", "/w/pr"
+        ok = {"/w/main/install/brain/lib/brain/brain_node", "/w/pr/install/brain/lib/brain/brain_node"}
+        self.assertEqual(mc.brain_problems(ok, main, pr), [])
+        self.assertEqual(mc.brain_problems({"/w/main/install/b"}, main, main), [])
+        self.assertIn("no brain_node ran from /w/pr", mc.brain_problems({"/w/main/install/b"}, main, pr))
+        self.assertTrue(mc.brain_problems({"/w/other/install/b"} | ok, main, pr))
+        self.assertTrue(mc.brain_problems(set(), main, pr))
+
+
+class AbMatchSeedTests(unittest.TestCase):
+    def test_statelog_and_seed_options_exist(self):
+        src = (HERE / "ab_match.py").read_text()
+        for s in ('"--seed"', '"--statelog"', "statelog_dir", "/sim/statelog"):
+            self.assertIn(s, src)
+
+
 if __name__ == "__main__":
     unittest.main()
