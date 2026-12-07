@@ -141,6 +141,7 @@ cd robocup_sim
 | `--cameras robot_01,robot_02` | 按台开启深度相机（只影响渲染出的 `sim.yaml`） |
 | `--camera-size WxH` | 相机分辨率（默认 MJCF 的 64x36），如 `640x360` |
 | `--ball-source gt/fov/yolo` | `gt`=中继真值（默认）；`fov`=仅在头部相机视场内用 GT；`yolo`=头部相机 YOLO 球/对手 |
+| `--yolo` | `--ball-source yolo` 的简写：YOLO 感知 + 发布 `/<r>/soccer/debug/detection_img`（match manager 的 Camera 页可看；见下文 *Viewing detections*） |
 | `--yolo-model PATH` | 覆盖 yolo-config 的 `model_path` |
 | `--yolo-config PATH` | YOLO 配置（默认 `configs/perception/yolo.yaml`） |
 | `--host <name>` | 指定 inventory 主机；默认按本机 IP 匹配，匹配不到用第一个 host |
@@ -200,6 +201,39 @@ driver was upgraded without a reboot).
 ```
 
 `--ball-source yolo` 会自动为上场机器人打开相机（默认 640x360），并让中继停发 `perception/ball` / `target_point`；YOLO 节点在基座系发布同样的话题。相机→基座的位姿优先用 `/robot/head_to_base/<r>`，没有发布者时按 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 用 Z01 头部链计算（与 zl `head_pose.py` 一致），所以 `--role sim` 也能用。同一模型的 `Opponent`/`Person` 会发布到 `/<r>/perception/obstacles`（相机光学系）。
+
+### Viewing detections and comparing with the robot
+
+One switch decides where perception comes from: ground truth (default) or YOLO. `--yolo` is the shorthand for
+`--ball-source yolo`; through Docker it passes straight to `robocup_sim up`:
+
+```bash
+docker/sim.sh up --yolo                  # every robot on the field: head camera on, YOLO node running
+docker/sim.sh up --yolo --yolo-config configs/perception/yolo_robot_parity.yaml   # robot preprocessing + thresholds
+```
+
+With YOLO on, each robot's YOLO node also publishes the robot vision node's annotated image,
+`/<robot>/soccer/debug/detection_img` (`sensor_msgs/CompressedImage`, jpeg quality 70, up to 15 fps, boxes and
+`Label: confidence` text drawn the way the robot draws them, class colours included). With ground truth (the
+default) no camera and no YOLO process is started. Camera images need the MuJoCo window: `--headless` renders none.
+
+- **Look at it**: open the match manager (http://127.0.0.1:8092/), in the field card switch `[Field | Camera]` to
+  Camera and pick the robot. The page relays the topic as an MJPEG stream (`/api/camera/<robot>.mjpg`, subscribed on
+  first use). In ground-truth mode the Camera tab says YOLO is off.
+- **Record it** the way the robot's recorder does (the JPEG bytes as a rerun `EncodedImage` at `image/img`, 5 Hz,
+  receipt-time timeline; needs `rerun-sdk==0.20.3`, which the Docker image installs):
+  `docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/rerun_camera.py --robot robot_01 --seconds 60"`
+  writes `results/robot_01_camera_<timestamp>.rrd` (`--save FILE`, `--connect HOST:PORT` for a running viewer).
+- **Compare** next to an on-robot recording with rerun 0.20.3 on the host:
+  `rerun robot_part_0001.rrd results/robot_01_camera_*.rrd`. `rerun_camera.py --blueprint camera.rbl --blueprint-only`
+  writes a blueprint with a 2D view of `/image` named "Camera + detections".
+- **Same preprocessing and thresholds as the robot**: `--yolo-config configs/perception/yolo_robot_parity.yaml`
+  (top-left letterbox, RGB input, confidence 0.2, NMS 0.4 and the per-class floors). The config keys `letterbox`,
+  `channel_order`, `class_confidence` and `debug_image` are described in `configs/perception/yolo.yaml`.
+
+Caveats: the sim's images are rendered, the robot's are real; the sim runs the bundled ONNX model, not the robot's
+TensorRT engine (pass `--yolo-model` with an ONNX export of the robot's model for a like-for-like comparison); the
+ninth class is `BRMarker` here, a different name on the robot, the other eight are identical.
 
 ## GT-FOV 感知（可选）
 
