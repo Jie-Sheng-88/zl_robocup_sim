@@ -327,6 +327,9 @@ def _run(a, n: int, tag: str) -> None:
     brain_args = ["--brain-ws-a", str(a.brain_a)]
     if any(r[1] == "B" for r in a.roster):
         brain_args += ["--brain-ws-b", str(a.brain_b)]
+    for team in ("a", "b"):
+        for kv in getattr(a, f"brain_param_{team}") or []:
+            brain_args += [f"--brain-param-{team}", kv]
     sim("up", "--role", "brain", *ros, *brain_args)
     # the brains' GameController receiver (v20 or v12 on 3838) publishes /soccer/game_controller with their messages
     bg("ros2 run brain game_controller_node --ros-args -p port:=3838 -p enable_ip_white_list:=false",
@@ -478,6 +481,10 @@ def main() -> None:
                     help="with --viewer: leave the windows where they open (no tools/viewer_layout.py)")
     ap.add_argument("--brain-a", type=Path, required=True, help="team A (home) brain workspace (built)")
     ap.add_argument("--brain-b", type=Path, default=None, help="team B (away) brain workspace (default: --brain-a)")
+    ap.add_argument("--brain-param-a", action="append", default=None, metavar="KEY=VALUE",
+                    help="brain parameter override for team A only (repeat), e.g. RLVisionKick.enableAutoVisualKick=false")
+    ap.add_argument("--brain-param-b", action="append", default=None, metavar="KEY=VALUE",
+                    help="same, for team B only")
     ap.add_argument("--brain-config", type=Path, default=None, metavar="FILE",
                     help="copied to ~/agents/soccer/brain.yaml before the brains start, e.g. "
                          "tools/strategy/examples/brain_field_adult_size.yaml (default: that file is left alone)")
