@@ -579,6 +579,16 @@ def role_match(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
               run_dir / "logs/referee_ui.log", os.environ.copy())
 
 
+def role_layout(run_dir: Path, pids: dict) -> None:
+    """Arrange the 3D viewer next to the referee panels (tools/viewer_layout.py; needs an X11 display)."""
+    if not os.environ.get("DISPLAY"):
+        info("no DISPLAY: window layout skipped")
+        return
+    pids.pop("layout", None)  # one-shot helper: start it again on every up
+    spawn(pids, "layout", [sys.executable, str(ROOT / "tools/viewer_layout.py")],
+          run_dir / "logs/layout.log", os.environ.copy())
+
+
 def cmd_up(args) -> int:
     inv = load_yaml(Path(args.inventory))
     roster = load_yaml(Path(args.roster))
@@ -642,6 +652,8 @@ def cmd_up(args) -> int:
         role_match(args, run_dir, pids, xml, host, robots, inv, roster)
     if role in ("all", "brain"):
         role_brain(args, run_dir, pids, xml, host, robots, inv, roster)
+    if (role == "all" or (role == "sim" and not args.no_match)) and not args.headless and not args.no_layout:
+        role_layout(run_dir, pids)
     new_count = sum(1 for name in pids if name not in pids_before)
     save_state(run_dir, pids, host, robots, args.profile)
     info(f"{len(pids)} process groups recorded ({new_count} newly started); "
@@ -827,6 +839,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="team B's brain workspace (env BRAIN_WS_B); default BRAIN_WS / inventory brain_ws")
     up.add_argument("--no-match", action="store_true",
                     help="--role sim 时不顺带启动 GC/裁判/match manager")
+    up.add_argument("--no-layout", action="store_true",
+                    help="don't arrange the MuJoCo viewer and the referee panels on screen "
+                         "(tools/viewer_layout.py)")
     up.add_argument("--run-id", default=None,
                     help="追加到指定 run；本机已有存活 run 时只允许指向它")
     up.set_defaults(func=cmd_up)

@@ -102,7 +102,8 @@ cd robocup_sim
 ./robocup_sim doctor       # 环境自检
 
 ./robocup_sim up --role all --profile local
-# 浏览器打开 http://127.0.0.1:8090/，把比赛状态切到 PLAYING
+# The MuJoCo viewer opens top-left, the match manager panel (:8092) under it and the referee panel (:8090)
+# down the right (tools/viewer_layout.py; --no-layout to skip). Switch the game state to PLAYING there.
 ./robocup_sim standup
 ./robocup_sim status
 ./robocup_sim down
@@ -136,6 +137,7 @@ cd robocup_sim
 | `--profile local/unicast` | DDS 模式；默认取 `inventory.yaml` 的 `dds.mode` |
 | `--robots "robot_01 ..."` | 覆盖 `roster.yaml` 的 `enabled` 名单 |
 | `--headless` | 关闭 MuJoCo 窗口 |
+| `--no-layout` | Don't arrange the viewer and the referee panels (`tools/viewer_layout.py`: viewer top-left, match manager under it, referee panel on the right; panels open as Chrome/Chromium app windows; X11/XWayland). Re-run `python3 tools/viewer_layout.py` to re-arrange; if the sim runs in a container with no browser, run it on the host to open the panels. |
 | `--cameras robot_01,robot_02` | 按台开启深度相机（只影响渲染出的 `sim.yaml`） |
 | `--camera-size WxH` | 相机分辨率（默认 MJCF 的 64x36），如 `640x360` |
 | `--ball-source gt/yolo` | `gt`=中继真值（默认）；`yolo`=头部相机 YOLO 球/对手 |
