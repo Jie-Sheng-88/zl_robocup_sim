@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -323,6 +324,7 @@ MujocoSimBase::~MujocoSimBase() {
   if (physics_thread_.joinable()) {
     physics_thread_.join();
   }
+  StateLogClose();
 
   if (controller_instance_ == this) {
     controller_instance_ = nullptr;
@@ -606,6 +608,7 @@ void MujocoSimBase::RunPhysicsLoop() {
           syncCPU = mj::Simulate::Clock::now();
           sim_->speed_changed = false;
         }
+        ServiceStateLog();
         if (sim_->run) {
           // 在步进前给派生类机会发布状态、读取 ROS 命令或同步外部数据。
           ExchangeMessages(sync_sim);
@@ -655,6 +658,108 @@ void MujocoSimBase::RunPhysicsLoop() {
       }
     }
   }
+  StateLogClose();
+}
+
+// ---- state log ----
+
+void MujocoSimBase::RequestStateLogStart(const std::string& dir) {
+  {
+    const std::lock_guard<std::mutex> lock(statelog_req_mtx_);
+    statelog_req_dir_ = dir;
+  }
+  statelog_req_.store(1);
+}
+
+void MujocoSimBase::RequestStateLogStop() { statelog_req_.store(2); }
+
+void MujocoSimBase::ServiceStateLog() {
+  const int req = statelog_req_.exchange(0);
+  if (req == 1) {
+    std::string dir;
+    {
+      const std::lock_guard<std::mutex> lock(statelog_req_mtx_);
+      dir = statelog_req_dir_;
+    }
+    StateLogClose();
+    StateLogOpen(dir);
+  } else if (req == 2) {
+    StateLogClose();
+  }
+  // A GUI model reload can change nq: the log would be inconsistent, so end it.
+  if (statelog_fp_ != nullptr && m_ != nullptr && m_->nq != statelog_nq_) {
+    std::printf("[mj_sim] statelog: model changed, closing\n");
+    StateLogClose();
+  }
+}
+
+void MujocoSimBase::StateLogOpen(const std::string& dir) {
+  if (m_ == nullptr || d_ == nullptr) {
+    std::printf("[mj_sim] statelog: no model loaded, ignoring start\n");
+    return;
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  if (ec) {
+    std::printf("[mj_sim] statelog: cannot create %s: %s\n", dir.c_str(), ec.message().c_str());
+    return;
+  }
+  const std::string mjb = dir + "/model.mjb";
+  mj_saveModel(m_, mjb.c_str(), nullptr, 0);
+  {
+    std::ofstream meta(dir + "/meta.json");
+    meta << "{\"nq\": " << m_->nq << ", \"nbody\": " << m_->nbody << ", \"timestep\": " << m_->opt.timestep
+         << ", \"log_hz\": 30";
+    const std::string extra = StateLogMetaJson();
+    if (!extra.empty()) {
+      meta << ", " << extra;
+    }
+    meta << "}\n";
+  }
+  statelog_fp_ = std::fopen((dir + "/state.bin").c_str(), "wb");
+  if (statelog_fp_ == nullptr) {
+    std::printf("[mj_sim] statelog: cannot open %s/state.bin\n", dir.c_str());
+    return;
+  }
+  statelog_nq_ = m_->nq;
+  const char magic[4] = {'Z', 'L', 'S', 'T'};
+  const std::uint32_t version = 1;
+  const std::int32_t nq = m_->nq;
+  std::fwrite(magic, 1, 4, statelog_fp_);
+  std::fwrite(&version, sizeof(version), 1, statelog_fp_);
+  std::fwrite(&nq, sizeof(nq), 1, statelog_fp_);
+  statelog_dir_ = dir;
+  statelog_next_t_ = -1.0;
+  statelog_count_ = 0;
+  std::printf("[mj_sim] statelog: start %s (nq=%d)\n", dir.c_str(), nq);
+}
+
+void MujocoSimBase::StateLogClose() {
+  if (statelog_fp_ == nullptr) {
+    return;
+  }
+  std::fflush(statelog_fp_);
+  std::fclose(statelog_fp_);
+  statelog_fp_ = nullptr;
+  std::printf("[mj_sim] statelog: stop %s (%ld records)\n", statelog_dir_.c_str(), statelog_count_);
+}
+
+void MujocoSimBase::StateLogRecord() {
+  constexpr double kPeriod = 1.0 / 30.0;
+  const double t = d_->time;
+  // statelog_next_t_ is the next scheduled record time (advances by exactly 1/30 s, so the 2.5 ms step quantisation
+  // does not slow the rate to 28.6 Hz). A negative value or a simulation reset (time went back) records right away.
+  if (statelog_next_t_ >= 0.0 && t >= statelog_next_t_ - kPeriod - 1e-9 && t < statelog_next_t_ - 1e-9) {
+    return;
+  }
+  const double wall = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  std::fwrite(&t, sizeof(double), 1, statelog_fp_);
+  std::fwrite(&wall, sizeof(double), 1, statelog_fp_);
+  std::fwrite(d_->qpos, sizeof(double), statelog_nq_, statelog_fp_);
+  statelog_next_t_ = (statelog_next_t_ >= 0.0 && t >= statelog_next_t_ - 1e-9 && t < statelog_next_t_ + kPeriod)
+                         ? statelog_next_t_ + kPeriod
+                         : t + kPeriod;
+  ++statelog_count_;
 }
 
 mjModel* MujocoSimBase::LoadModel(const char* file) {

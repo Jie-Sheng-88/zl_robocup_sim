@@ -16,6 +16,7 @@
 | `/sim/set_ball_pose`、`/sim/set_ball_twist` | geometry_msgs | match → sim |
 | `/sim/set_robot_pose_0N` | geometry_msgs/Pose2D（世界系 x, y, theta） | 工具 → sim（把该机器人站立放到指定位姿 / place the robot there, standing） |
 | `/sim/record` | std_msgs/String：`start <绝对路径>.mp4` / `stop` | 工具 → sim（录制 3D 视口：渲染线程 mjr_readPixels，≤30 fps，经 ffmpeg/libx264 写 mp4；视口尺寸变化则自动停止 / record the viewport to an mp4） |
+| `/sim/statelog` | std_msgs/String：`start <绝对目录>` / `stop` | 工具 → sim（把 qpos 以 30 Hz 记到 `<目录>/state.bin`，另写 `model.mjb`、`meta.json`，供 `sim_replay` 离线渲染；headless 也可用 / log the state for offline replay, see below） |
 | `/sim/view` | std_msgs/String：`lookat_x lookat_y lookat_z distance azimuth elevation`（自由相机）或 `track <1-6> distance azimuth elevation` | 工具 → sim（设置窗口相机 / set the window camera） |
 | `/reload_robot_0N`、`/reload_all_robot`、`/reset_robot_0N`、`/reset_ball` | std_srvs/Trigger | 工具 → sim |
 
@@ -63,3 +64,16 @@
   router/active_intent、odometry/odom、recovery_state、GT pose/ball。
 - 100 → 10：cmd_vel、input/intent、external/head_control、brain_strategy、GC（可选回读）。
 - 不桥接 `/sim/*`、`hardware_commands`、`perception/*` 等内部话题。
+
+## State log format (`/sim/statelog`)
+
+`start <absolute dir>` creates the directory (inside the container: a path the sim can write, e.g.
+`/ws/zl_robocup_sim/results/<name>`) and writes three files; `stop` (or the sim shutting down) flushes and closes them.
+
+| File | Content |
+|---|---|
+| `model.mjb` | the live MuJoCo model (`mj_saveModel`; large, it embeds the meshes) |
+| `meta.json` | `nq`, `nbody`, `timestep`, `log_hz`, `robots` (`name` robot_01..06, `body` base body name, `index`, `team`, `active`), `ball` (`body`, `index`) |
+| `state.bin` | little-endian: `char[4]` `"ZLST"`, `uint32` version (1), `int32` nq, then records of `double` sim_time, `double` wall_time (unix seconds), `double` qpos[nq] |
+
+A record is written by the physics thread right after `mj_step`, on a fixed 1/30 s sim-time schedule.

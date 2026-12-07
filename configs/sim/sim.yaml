@@ -40,6 +40,8 @@
     team_b_x_range: [-6.5, -0.5]         # team B 沿边线的随机区间
     min_teammate_distance: 1.0           # 同队两台之间的最小间距 (m)
     spawn_max_attempts: 50               # 出生/重载取点重采样次数上限（超过则放宽并告警）
+    spawn_seed: 0                        # 0 = random spawn poses every run; > 0 = fixed seed, same poses
+                                         # (robocup_sim up --seed N)
 
     # 初始关节角（控制关节顺序 29 个）。**留空注释 = 全部 0**（默认值即空 vector）。
     # 用于启动初始化与 /reload_robot_0X（/reset_* 不碰关节）：若后续给出"能稳定

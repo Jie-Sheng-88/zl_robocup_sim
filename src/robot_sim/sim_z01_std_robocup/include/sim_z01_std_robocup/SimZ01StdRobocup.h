@@ -59,6 +59,8 @@ class SimZ01StdRobocup : public MujocoSimBase {
   void PostComputeControl(const mjModel* m, mjData* d) override;
   void ExchangeMessages(double sync_sim) override;
   void Cleanup() override;
+  // meta.json members of the state log: robot base bodies and the ball body.
+  std::string StateLogMetaJson() const override;
 
  private:
   // ---- 参数与初始化 ----
@@ -114,6 +116,8 @@ class SimZ01StdRobocup : public MujocoSimBase {
   // /sim/record ("start <path>.mp4" | "stop") and /sim/view (camera): forwarded to the viewer's render thread.
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr record_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr view_sub_;
+  // /sim/statelog ("start <absolute dir>" | "stop"): qpos log for offline replay, see MujocoSimBase.
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr statelog_sub_;
   rclcpp::Subscription<geometry_msgs::msg::Point>::SharedPtr ball_preview_sub_;
   std::vector<rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr> reload_robot_srvs_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reload_all_srv_;
@@ -149,6 +153,8 @@ class SimZ01StdRobocup : public MujocoSimBase {
   double team_b_x_range_[2] = {-6.5, -0.5};
   double min_teammate_distance_{1.0};
   int spawn_max_attempts_{50};
+  // 0 = seed rng_ from std::random_device (different spawn every run); > 0 = fixed seed, same spawn poses.
+  std::int64_t spawn_seed_{0};
   int track_robot_index_{0};
   std::int64_t depthcam_wait_us_{0};
   std::int64_t state_publish_period_us_{5000};
