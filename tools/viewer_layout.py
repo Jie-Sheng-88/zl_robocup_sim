@@ -152,11 +152,24 @@ class X11:
             return v[0], v[1], v[2], v[3]
         return 0, 0, self.x.XDisplayWidth(self.d, 0), self.x.XDisplayHeight(self.d, 0)
 
-    def find(self, prefix: str, win: int | None = None, depth: int = 0) -> int | None:
-        """First window whose WM_NAME starts with prefix (searching frames too)."""
+    def wm_class(self, win: int) -> tuple[str, ...]:
+        """WM_CLASS (instance, class)."""
+        typ, fmt, n, after = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong()
+        data = ctypes.c_void_p()
+        ok = self.x.XGetWindowProperty(self.d, win, self.atom("WM_CLASS"), 0, 64, 0, 0, ctypes.byref(typ),
+                                       ctypes.byref(fmt), ctypes.byref(n), ctypes.byref(after), ctypes.byref(data))
+        if ok != 0 or not data.value:
+            return ()
+        raw = ctypes.string_at(data.value, n.value) if fmt.value == 8 else b""
+        self.x.XFree(data)
+        return tuple(p.decode("utf-8", "replace") for p in raw.split(b"\0") if p)
+
+    def find(self, prefix: str, win: int | None = None, depth: int = 0, wm_class: str | None = None) -> int | None:
+        """First client window whose WM_CLASS class is wm_class or whose title starts with prefix."""
         win = self.root if win is None else win
-        if win != self.root and self.title(win).startswith(prefix) and self.is_client(win):
-            return win  # (frame windows copy the title but have no WM_STATE)
+        if win != self.root and self.is_client(win):  # (frame windows copy the title but have no WM_STATE)
+            if (wm_class and wm_class in self.wm_class(win)[1:]) or (prefix and self.title(win).startswith(prefix)):
+                return win
         if depth >= 6:
             return None
         root, parent = ctypes.c_ulong(), ctypes.c_ulong()
@@ -168,7 +181,7 @@ class X11:
         if kids:
             self.x.XFree(kids)
         for c in children:
-            hit = self.find(prefix, c, depth + 1)
+            hit = self.find(prefix, c, depth + 1, wm_class)
             if hit:
                 return hit
         return None
@@ -218,11 +231,19 @@ def page_title(url: str) -> str | None:
         return None
 
 
-def place(xd: "X11", name: str, prefix: str, geom: tuple[int, int, int, int], until: float) -> bool:
-    """Wait for the window titled prefix..., then fit it into geom (twice: some WMs re-place a new window)."""
+def panel_class(name: str) -> str:
+    """The WM_CLASS the panel windows are opened with: found by it even when the page title changes (e.g. the
+    browser translated the page)."""
+    return f"robocup_sim_{name}"
+
+
+def place(xd: "X11", name: str, prefix: str, geom: tuple[int, int, int, int], until: float,
+          wm_class: str | None = None) -> bool:
+    """Wait for the window (by WM_CLASS, else title prefix), then fit it into geom (twice: some WMs re-place a new
+    window)."""
     win = None
     while time.monotonic() < until and not win:
-        win = xd.find(prefix)
+        win = xd.find(prefix, wm_class=wm_class)
         if not win:
             time.sleep(0.5)
     if not win:
@@ -249,7 +270,8 @@ def open_app(browser: str, name: str, url: str, geom: tuple[int, int, int, int],
     profile = Path.home() / ".cache/robocup_sim/layout" / name  # own profile: a separate window at this geometry
     profile.mkdir(parents=True, exist_ok=True)
     cmd = [browser, "--ozone-platform=x11", f"--user-data-dir={profile}", "--no-first-run",
-           "--no-default-browser-check", "--disable-session-crashed-bubble", "--disable-features=Translate", f"--app={url}",
+           "--no-default-browser-check", "--disable-session-crashed-bubble", f"--class={panel_class(name)}",
+           f"--app={url}",
            f"--window-position={x},{y}", f"--window-size={w},{h}", f"--force-device-scale-factor={scale}"]
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
@@ -289,16 +311,15 @@ def main() -> int:
         if not wait_url(url, max(until, time.monotonic() + 15)):
             log(f"{name} panel {url} not answering; skipped")
             continue
-        title = page_title(url)
-        if title and xd.find(title):
+        title = page_title(url) or ""
+        if xd.find(title, wm_class=panel_class(name)):
             log(f"{name}: already open, re-arranging")
         elif browser:
             open_app(browser, name, url, geoms[name], a.scale)
         else:
             log(f"{name}: no Chromium-family browser here; open {url} by hand (or run this script where one is)")
             continue
-        if title:
-            place(xd, name, title, geoms[name], time.monotonic() + 20)
+        place(xd, name, title, geoms[name], time.monotonic() + 20, wm_class=panel_class(name))
     return 0
 
 
