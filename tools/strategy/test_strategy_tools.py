@@ -651,7 +651,7 @@ class HighlightsTests(unittest.TestCase):
             self.assertEqual(behind["camera"]["robot"], ev["robot"])
             self.assertEqual(close["speed"], 0.5)
             for s in (wide, close, behind):
-                self.assertEqual(s["guard"], {"own_goal_x": goal})
+                self.assertEqual(s["guard"], {"own_goal_x": goal})   # orbits only
                 self.assertEqual((s["focus_robot"], s["trail_s"]), (ev["robot"], 5.0))
                 self.assertLess(s["t0"], s["t1"])
             # the world-frame ball is the rotated trace ball (team B: its own frame)
@@ -665,8 +665,10 @@ class HighlightsTests(unittest.TestCase):
         goal_cam = clips[1]["shot"]["camera"]
         self.assertEqual(goal_cam["azimuth"], 0.0)    # camera behind the -x goal looks along +x
         self.assertGreaterEqual(clips[0]["shot"]["t0"], 8.0)   # clamped into the log
-        json_ok = __import__("json").dumps([c["shot"] for c in clips])
-        self.assertIn("own_goal_x", json_ok)
+        for c in clips:   # goals and shots carry no ball -> own goal line
+            self.assertNotIn("guard", c["shot"])
+        ev["kind"] = "goal"
+        self.assertTrue(all("guard" not in c["shot"] for c in self.h.build_clips(ev, 10.0, 10.0, 8.0, 50.0)))
 
     def test_selection_prefers_team_b_and_the_contrasting_orbits(self):
         def orb(team, side, behind, lost, i):
@@ -712,7 +714,18 @@ class HighlightsTests(unittest.TestCase):
             rows = [{"t": 0.0, "wall": 1000.0}, {"t": 0.1, "wall": 1000.2}, {"t": 5.0}]
             sims = self.h.rows_sim_times(rows, sl.first, sl.last, sl.sim_of_wall)
             self.assertAlmostEqual(sims[1], 100 + 0.1)      # 0.2 s of wall = 0.1 s of sim
-            self.assertAlmostEqual(sims[2], sl.last)        # clamped into the log
+            self.assertAlmostEqual(sims[2], 105.0)          # no wall stamp: first + t, not clamped into the log
+            self.assertIsNone(self.h.coverage_problem(rows[:2], sl))
+            late = [{"t": 0.0, "wall": 990.0}, {"t": 0.1, "wall": 1000.1}]    # the log starts 10 s after the first row
+            self.assertIn("starts 10.0 s after", self.h.coverage_problem(late, sl))
+            early = [{"t": 0.0, "wall": 1000.0}, {"t": 0.1, "wall": 1010.0}]  # and ends 9 s before the last
+            self.assertIn("ends", self.h.coverage_problem(early, sl))
+            # a reset (sim time going back) is refused
+            with open(d / "state.bin", "ab") as f:
+                f.write(struct.pack("<dddd", 50.0, 1001.0, 0.0, 0.0))
+            with self.assertRaises(SystemExit) as cm:
+                self.h.StateLog(d)
+            self.assertIn("decreases", str(cm.exception))
 
     def test_stats_table_and_headline(self):
         rows = _orbit_rows("away", +1)
@@ -720,10 +733,87 @@ class HighlightsTests(unittest.TestCase):
         st = self.h.match_stats(rows, o, [], [])
         ms = [{"n": 1, "b_name": "main", "stats": st}, {"n": 2, "b_name": "PR", "stats": st}]
         table = self.h.stats_table_lines(ms, "main")
-        self.assertEqual(len(table), 1 + len(self.h.METRICS))
+        self.assertEqual(len(table), 1 + len(self.h.cells(st["away"])))
         self.assertIn("M2 B (PR)", table[0])
         head = self.h.headline_lines(ms[0], ms[1], "main")
-        self.assertTrue(any(l.startswith("Orbits via goal side %") and "100" in l for l in head))
+        self.assertTrue(any(l.startswith("striker: goal side %") and "100 (1/1)" in l for l in head))
+        self.assertTrue(any(l.startswith("all players: goal side %") for l in head))
+        import re
+        self.assertFalse(any(re.search(r"[+-]\d+\.\d\d", l) for l in head), head)   # change column: at most 1 decimal
+
+    def test_striker_stats_are_separate_from_keeper_clearances(self):
+        rows = _orbit_rows("away", +1)
+        o = self.h.detect_orbits(rows) + self.h.detect_orbits(_orbit_rows("away", -1, dec="clear_adjust"))
+        self.assertEqual(sorted(x["decision"] for x in o), ["adjust", "clear_adjust"])
+        st = self.h.match_stats(rows, o, [], [])["away"]
+        self.assertEqual((st["orbits"], st["striker"]["orbits"]), (2, 1))
+        self.assertEqual((st["goal_side_pct"], st["striker"]["goal_side_pct"]), (50.0, 100.0))
+        self.assertEqual((st["striker"]["sided"], st["striker"]["goal_side_k"]), (1, 1))
+        cells = {lbl: txt for lbl, txt, _ in self.h.cells(st)}
+        self.assertEqual(cells["striker: goal side %"], "100 (1/1)")
+        self.assertEqual(cells["all players: goal side %"], "50 (1/2)")
+        self.assertEqual(cells["striker: with a clear side"], "1")
+        # no striker moments at all: dashes, not a crash
+        none = self.h.match_stats(rows, [], [], [])["away"]
+        self.assertEqual(dict((l, t) for l, t, _ in self.h.cells(none))["striker: goal side %"], "-")
+
+    def test_summary_label_is_not_prefixed_twice(self):
+        m = {"n": 1, "label": "Match 1: main vs main", "meta": {}, "chosen": [], "kind": "baseline", "b_name": "main",
+             "stats": self.h.match_stats(_orbit_rows("away", +1), [], [], [])}
+        md = self.h.summary_md([m], "main", None)
+        self.assertIn("- Match 1: main vs main (", md)
+        self.assertNotIn("Match 1: Match 1", md)
+        m["label"] = "baseline"
+        self.assertIn("- Match 1: baseline (", self.h.summary_md([m], "main", None))
+
+    def test_clip_duration_is_the_frame_count_sim_replay_renders(self):
+        import math as mt
+        # sim_replay.cc: n = max(1, ceil((t1 - t0) / speed * fps)), plus lround(hold_s * fps) frozen frames
+        self.assertEqual(self.h.replay_frames(10.0, 14.01, 1.0), 121)         # 4.01 s * 30 = 120.3
+        self.assertEqual(self.h.replay_frames(10.0, 14.01, 0.5), 241)         # 8.02 s * 30 = 240.6
+        self.assertEqual(self.h.replay_frames(10.0, 14.0, 0.5), 240)
+        self.assertEqual(self.h.replay_frames(10.0, 14.0004, 1.0), 120)       # rounded to 3 decimals first
+        self.assertEqual(self.h.replay_frames(10.0, 10.0, 1.0), 1)
+        self.assertEqual(self.h.replay_frames(10.0, 14.0, 1.0, hold_s=0.5), 135)
+        ev = {"kind": "orbit", "team": "away", "role": "striker", "robot": "robot_05", "ball_w0": (0.0, 0.0),
+              "robot_w0": (1.0, 0.0)}
+        for sim0, sim1 in ((100.0, 103.01), (100.123, 104.777), (50.0, 50.0)):
+            for c in self.h.build_clips(ev, sim0, sim1, 0.0, 500.0):
+                sh = c["shot"]
+                n = max(1, mt.ceil((sh["t1"] - sh["t0"]) / sh["speed"] * self.h.FPS))
+                self.assertEqual(c["frames"], n, c["angle"])
+                self.assertAlmostEqual(c["dur"], n / self.h.FPS)
+
+    def test_goal_is_anchored_before_the_stoppage(self):
+        sims = [100.0, 100.1, 135.4, 135.5]    # a 35 s READY/SET stoppage after row 1
+        goal = {"kind": "goal", "i0": 2, "i1": 2}
+        self.assertEqual(self.h.event_sims(goal, sims), (100.1, 100.1))
+        self.assertEqual(self.h.event_sims({"kind": "shot", "i0": 2, "i1": 3}, sims), (135.4, 135.5))
+
+    def test_clock_over_stoppages(self):
+        # two PLAYING stretches: sim 100..110 is match 0..10 s, a 30 s stoppage, then sim 140..150 is match 10..20 s
+        rows = [{"t": 0.1 * i} for i in range(200)]
+        sims = [100 + 0.1 * i + (30.0 if i >= 100 else 0.0) for i in range(200)]
+        segs = self.h.match_segments(rows, sims)
+        self.assertEqual(len(segs), 2)
+        self.assertAlmostEqual(segs[1][2], 10.0)
+        # inside one stretch: one running clock, starting at the match time of the window start
+        plan = self.h.clock_plan(segs, 102.0, 106.0, 1.0)
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0][3], True)
+        self.assertAlmostEqual(plan[0][2], 2.0 + 0.0, places=1)
+        # a window across the stoppage at half speed: running, frozen (at 10 s), running again from 10 s
+        plan = self.h.clock_plan(segs, 108.0, 142.0, 0.5)
+        self.assertEqual([p[3] for p in plan], [True, False, True])
+        self.assertAlmostEqual(plan[0][2], 8.0, places=1)
+        self.assertAlmostEqual(plan[1][2], 9.9, places=1)
+        self.assertAlmostEqual(plan[2][2], 10.0, places=1)
+        self.assertAlmostEqual(plan[0][1], plan[1][0])
+        self.assertAlmostEqual(plan[2][1], 68.0)     # 34 sim s at 0.5x
+        # before the first row the clock is frozen at 0
+        pre = self.h.clock_plan(segs, 90.0, 102.0, 1.0)
+        self.assertEqual((pre[0][2], pre[0][3]), (0.0, False))
+        self.assertTrue(pre[1][3])
 
     def test_resolve_prefix(self):
         import tempfile
@@ -746,10 +836,48 @@ class MatchCompareTests(unittest.TestCase):
         self.assertTrue(mc.brain_problems(set(), main, pr))
 
 
+class MatchCompareFilesTests(unittest.TestCase):
+    def test_reuse_and_set_aside(self):
+        import tempfile
+        import match_compare as mc
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            self.assertFalse(mc.match_complete(out, "match1"))
+            (out / "match1_1.json").write_text("{}")
+            (out / "match1_1.trace.jsonl").write_text("{}\n")
+            (out / "match1_1.state").mkdir()
+            self.assertFalse(mc.match_complete(out, "match1"))          # no state.bin yet
+            (out / "match1_1.state" / "state.bin").write_bytes(b"ZLST" + b"\0" * 8)
+            self.assertFalse(mc.match_complete(out, "match1"))          # header only
+            (out / "match1_1.state" / "state.bin").write_bytes(b"ZLST" + b"\0" * 8 + b"x" * 40)
+            self.assertTrue(mc.match_complete(out, "match1"))
+            (out / "match2_1.trace.jsonl").write_text("{}\n")
+            moved = mc.set_aside(out, "match1")
+            self.assertEqual(len(moved), 3)
+            self.assertTrue((out / "match1_1.state.failed" / "state.bin").exists())
+            self.assertFalse((out / "match1_1.json").exists())
+            self.assertTrue((out / "match2_1.trace.jsonl").exists())    # another match is left alone
+            (out / "match1_1.json").write_text("{}")                    # a second failure replaces the old .failed
+            mc.set_aside(out, "match1")
+            self.assertTrue((out / "match1_1.json.failed").exists())
+
+    def test_seed_must_be_positive(self):
+        import match_compare as mc
+        for bad in ("0", "-3"):
+            argv = ["match_compare.py", "--main", "/x", "--pr", "/y", "--out", "/z", "--seed", bad]
+            old, sys.argv = sys.argv, argv
+            try:
+                with self.assertRaises(SystemExit) as cm:
+                    mc.main()
+                self.assertEqual(cm.exception.code, 2)
+            finally:
+                sys.argv = old
+
+
 class AbMatchSeedTests(unittest.TestCase):
     def test_statelog_and_seed_options_exist(self):
         src = (HERE / "ab_match.py").read_text()
-        for s in ('"--seed"', '"--statelog"', "statelog_dir", "/sim/statelog"):
+        for s in ('"--seed"', '"--statelog"', "statelog_dir", "/sim/statelog", "def statelog_start"):
             self.assertIn(s, src)
 
 

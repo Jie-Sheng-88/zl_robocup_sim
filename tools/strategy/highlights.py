@@ -136,6 +136,9 @@ class StateLog:
             for i in range(n):
                 f.seek(12 + i * size)
                 s, w = struct.unpack("<dd", f.read(16))
+                if sims and s < sims[-1]:
+                    raise SystemExit(f"{self.dir}/state.bin: sim time decreases at record {i} ({sims[-1]:.3f} -> "
+                                     f"{s:.3f}): the log contains a sim reset; log each stretch separately")
                 sims.append(s)
                 walls.append(w)
         if not sims:
@@ -158,16 +161,84 @@ class StateLog:
 
 
 def rows_sim_times(rows: list[dict], first: float, last: float, sim_of_wall=None) -> list[float]:
-    """State-log sim time of each trace row: through the row's unix `wall` stamp when it has one, else assuming the
-    log started at the first PLAYING row."""
+    """State-log sim time of each trace row: through the row's unix `wall` stamp when it has one (load_match has checked
+    that the log covers the rows' wall range), else assuming the log started at the first PLAYING row. No clamping:
+    rows without a wall stamp that fall outside [first, last] are reported."""
     out = []
+    outside = 0
     for r in rows:
         if sim_of_wall is not None and "wall" in r:
             s = sim_of_wall(r["wall"])
         else:
             s = first + r["t"]
-        out.append(min(max(s, first), last))
+            outside += not first <= s <= last
+        out.append(s)
+    if outside:
+        log(f"WARNING: {outside} trace rows have no wall stamp and fall outside the state log's sim range "
+            f"[{first:.1f}, {last:.1f}]")
     return out
+
+
+def coverage_problem(rows: list[dict], sl: "StateLog", tol: float = 2.0) -> str | None:
+    """None when the state log's wall range covers the trace rows' (to within tol s), else what is wrong."""
+    walls = [r["wall"] for r in rows if "wall" in r]
+    if not walls:
+        return None
+    r0, r1 = min(walls), max(walls)
+    l0, l1 = sl.walls[0], sl.walls[-1]
+    if l0 > r0 + tol:
+        return (f"the state log starts {l0 - r0:.1f} s after the first trace row (wall {l0:.1f} vs {r0:.1f}): "
+                "the log was started late")
+    if l1 < r1 - tol:
+        return (f"the state log ends {r1 - l1:.1f} s before the last trace row (wall {l1:.1f} vs {r1:.1f}): "
+                "the log stopped early")
+    return None
+
+
+def match_segments(rows: list[dict], sims: list[float], gap: float = 1.0) -> list[tuple[float, float, float]]:
+    """The PLAYING stretches of the state log: [(sim_a, sim_b, t_a)], the match clock being t_a + (sim - sim_a)
+    inside one. The log also covers stoppages (READY/SET after a goal), where the trace has no rows: a jump of more
+    than `gap` s of sim time between consecutive rows starts a new stretch."""
+    segs: list[tuple[float, float, float]] = []
+    for i, (r, s) in enumerate(zip(rows, sims)):
+        if not segs or s - sims[i - 1] > gap:
+            segs.append((s, s, r["t"]))
+        else:
+            segs[-1] = (segs[-1][0], s, segs[-1][2])
+    return segs
+
+
+def clock_plan(segs: list[tuple[float, float, float]], s0: float, s1: float, speed: float
+               ) -> list[tuple[float, float, float, bool]]:
+    """What the match clock shows over the sim window [s0, s1] played at `speed`: [(c_a, c_b, t_match, running)] in
+    clip seconds. running: the clock counts from t_match (PLAYING s at c_a) at `speed`; else it is frozen at t_match
+    (a stoppage, or before the first PLAYING row)."""
+    out: list[tuple[float, float, float, bool]] = []
+    cur = s0
+    frozen = 0.0
+    c = lambda sim: (sim - s0) / speed
+    for a, b, ta in segs:
+        if b <= s0:
+            frozen = ta + (b - a)
+            continue
+        if a >= s1:
+            break
+        lo, hi = max(a, s0), min(b, s1)
+        if lo > cur:
+            out.append((c(cur), c(lo), frozen, False))
+        out.append((c(lo), c(hi), ta + (lo - a), True))
+        cur = hi
+        frozen = ta + (b - a)
+    if cur < s1:
+        out.append((c(cur), c(s1), frozen, False))
+    return out
+
+
+def replay_frames(t0: float, t1: float, speed: float, hold_s: float = 0.0) -> int:
+    """Frames sim_replay renders for a shot (sim_replay.cc main loop): max(1, ceil((t1 - t0) / speed * fps)) plus
+    lround(hold_s * fps) frozen frames, t0 / t1 as written to the shots file (rounded to 3 decimals)."""
+    n = max(1, math.ceil((round(t1, 3) - round(t0, 3)) / speed * FPS))
+    return n + int(math.floor(hold_s * FPS + 0.5))
 
 
 # ---- analysis (pure) ----------------------------------------------------------------------------------------------
@@ -328,14 +399,33 @@ def detect_shots(rows: list[dict]) -> list[dict]:
     return out
 
 
+def is_striker_orbit(o: dict) -> bool:
+    """By the decision family the moment started in (chase / adjust = the striker; clear_* = the keeper's clearance):
+    the family is what the orbit detector keys on and what the change under test affects."""
+    return o["decision"] in ("chase", "adjust")
+
+
+def orbit_metrics(mine: list[dict]) -> dict:
+    """Orbit statistics of a set of moments: counts (`*_k` of `*_n`) next to the percentages. goal-side % is over the
+    moments with a clear side (n_sided), the others over all moments."""
+    sided = [o for o in mine if o["side"] != "none"]
+    behind = [o["behind_s"] for o in mine if o["behind_s"] is not None]
+    pct = lambda k, n: round(100 * k / n, 1) if n else None
+    goal_k, lost_k = sum(o["side"] == "goal" for o in sided), sum(o["lost"] for o in mine)
+    return {"orbits": len(mine), "sided": len(sided),
+            "goal_side_pct": pct(goal_k, len(sided)), "goal_side_k": goal_k,
+            "behind_median_s": round(statistics.median(behind), 2) if behind else None,
+            "got_behind_pct": pct(len(behind), len(mine)), "got_behind_k": len(behind),
+            "lost_pct": pct(lost_k, len(mine)), "lost_k": lost_k}
+
+
 def match_stats(rows: list[dict], orbits: list[dict], goals: list[dict], shots: list[dict]) -> dict:
-    """Per team ('home' = A, 'away' = B): goals, shots, orbit moments, goal-side %, median s to get behind, got-behind %,
+    """Per team ('home' = A, 'away' = B): goals, shots, orbit moments (all players, flat keys; the same metrics for
+    the striker's moments only under "striker", see is_striker_orbit): goal-side %, median s to get behind, got-behind %,
     lost-the-ball %, possession proxy %, mean ball distance to the own goal."""
     res = {}
     for team in ("home", "away"):
         mine = [o for o in orbits if o["team"] == team]
-        sided = [o for o in mine if o["side"] != "none"]
-        behind = [o["behind_s"] for o in mine if o["behind_s"] is not None]
         poss_me = poss_all = 0
         dsum = n = 0
         own = (-GOAL_X, 0.0) if team == "home" else (GOAL_X, 0.0)
@@ -353,11 +443,8 @@ def match_stats(rows: list[dict], orbits: list[dict], goals: list[dict], shots: 
         res[team] = {
             "goals": sum(1 for g in goals if g["team"] == team),
             "shots": sum(1 for s in shots if s["team"] == team),
-            "orbits": len(mine),
-            "goal_side_pct": round(100 * sum(o["side"] == "goal" for o in sided) / len(sided), 1) if sided else None,
-            "behind_median_s": round(statistics.median(behind), 2) if behind else None,
-            "got_behind_pct": round(100 * len(behind) / len(mine), 1) if mine else None,
-            "lost_pct": round(100 * sum(o["lost"] for o in mine) / len(mine), 1) if mine else None,
+            **orbit_metrics(mine),
+            "striker": orbit_metrics([o for o in mine if is_striker_orbit(o)]),
             "possession_pct": round(100 * poss_me / poss_all, 1) if poss_all else None,
             "own_goal_dist_m": round(dsum / n, 2) if n else None,
         }
@@ -416,9 +503,10 @@ def build_clips(ev: dict, sim0: float, sim1: float, lo: float, hi: float) -> lis
     team = ev["team"]
     focus = ev.get("robot")
     az = attack_azimuth(team)
-    guard = {"own_goal_x": own_goal_world_x(team)}
     bx, by = ev["ball_w0"]
-    common = {"trail_s": 5.0, "guard": guard}
+    common = {"trail_s": 5.0}
+    if ev["kind"] == "orbit":   # the line ball -> own goal belongs to the orbit story, not to goals and shots
+        common["guard"] = {"own_goal_x": own_goal_world_x(team)}
     if focus:
         common["focus_robot"] = focus
     clips = []
@@ -430,7 +518,9 @@ def build_clips(ev: dict, sim0: float, sim1: float, lo: float, hi: float) -> lis
         shot = {"t0": round(t0, 3), "t1": round(t1, 3), "speed": speed, "camera": cam, **common}
         if cam_end:
             shot["camera_end"] = cam_end
-        clips.append({"angle": angle, "shot": shot, "speed": speed, "dur": (t1 - t0) / speed, "t0": t0})
+        frames = replay_frames(shot["t0"], shot["t1"], speed)   # exactly what sim_replay renders
+        clips.append({"angle": angle, "shot": shot, "speed": speed, "frames": frames, "dur": frames / FPS,
+                      "t0": shot["t0"], "t1": shot["t1"]})
 
     if ev["kind"] == "orbit":
         rx, ry = ev["robot_w0"]
@@ -489,23 +579,49 @@ def textfile(tmp: Path, name: str, text: str) -> str:
     return sbs.esc_path(str(p))
 
 
+def clock_filters(plan: list[tuple[float, float, float, bool]], speed: float, f: str, k: str, tmp: Path) -> str:
+    """One drawtext per stretch of the clock plan: a running clock, or one frozen (stoppage) with 'paused' after it."""
+    parts = []
+    for j, (ca, cb, t_match, running) in enumerate(plan):
+        if running:
+            text = clock_text(t_match - ca * speed, speed)
+            exp = ""
+        else:
+            text = f"{int(t_match // 60):02d}:{int(t_match % 60):02d} paused"
+            exp = ":expansion=none"
+        en = f"enable='gte(t,{ca:.4f})*lt(t,{cb:.4f})'"
+        parts.append(f"drawtext={f}textfile='{textfile(tmp, f'{k}.clock{j}', text)}':x=w-text_w-14:y=14:fontsize=34:"
+                     f"{BOX}:{en}{exp}")
+    return ",".join(parts)
+
+
 def overlay_clip(src: Path, start: float, dur: float, out: Path, label: str, event: str, angle: str,
-                 clock0: float, speed: float, tmp: Path) -> None:
-    """Cut [start, start+dur) from src and draw the overlays: label top left, match clock top right, event text and
-    angle name at the bottom."""
+                 plan: list[tuple[float, float, float, bool]], speed: float, tmp: Path) -> None:
+    """Cut [start, start+dur) from src and draw the overlays: label top left, match clock top right (per the clock
+    plan: it stops over a stoppage), event text and angle name at the bottom."""
     f = f"fontfile='{sbs.esc_path(FONT)}':" if FONT else ""
     k = out.stem
-    flt = (f"drawtext={f}textfile='{textfile(tmp, k + '.label', label)}':x=14:y=14:fontsize=30:{BOX},"
-           f"drawtext={f}textfile='{textfile(tmp, k + '.clock', clock_text(clock0, speed))}':x=w-text_w-14:y=14:"
-           f"fontsize=34:{BOX},"
-           f"drawtext={f}textfile='{textfile(tmp, k + '.event', event)}':x=(w-text_w)/2:y=h-text_h-62:fontsize=30:{BOX},"
-           f"drawtext={f}textfile='{textfile(tmp, k + '.angle', angle)}':x=(w-text_w)/2:y=h-text_h-14:fontsize=26:{BOX}")
-    ffmpeg("-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(src), "-vf", flt, *ENC, str(out))
+    txt = lambda name, text: textfile(tmp, f"{k}.{name}", text)
+    flt = (f"drawtext={f}textfile='{txt('label', label)}':x=14:y=14:fontsize=30:{BOX}:expansion=none,"
+           f"{clock_filters(plan, speed, f, k, tmp)},"
+           f"drawtext={f}textfile='{txt('event', event)}':x=(w-text_w)/2:y=h-text_h-62:fontsize=30:{BOX}:expansion=none,"
+           f"drawtext={f}textfile='{txt('angle', angle)}':x=(w-text_w)/2:y=h-text_h-14:fontsize=26:{BOX}:expansion=none")
+    ffmpeg("-ss", f"{start:.4f}", "-t", f"{dur:.4f}", "-i", str(src), "-vf", flt, *ENC, str(out))
 
 
 def card_png(lines: list[tuple[str, int, str]], out: Path, tmp: Path, mono: bool = False) -> None:
-    """A 1280x720 card: lines = [(text, fontsize, colour)], drawn top down from the left."""
+    """A 1280x720 card: lines = [(text, fontsize, colour)], drawn top down from the left. On a mono card the font
+    sizes shrink (together) until the widest line fits."""
     font = MONO if mono else FONT
+    if mono and lines:
+        t_w, sz_w, _ = max(lines, key=lambda ln: len(ln[0]) * ln[1])   # widest on screen
+        fit = (W - 100) / (0.61 * max(1, len(t_w)))
+        if fit < sz_w:
+            lines = [(t, max(10, int(sz * fit / sz_w)), c) for t, sz, c in lines]
+        total = 40 + sum(int(sz * 1.45) for _, sz, _ in lines)
+        if total > H - 20:   # too tall as well: shrink everything to fit
+            k = (H - 60) / (total - 40)
+            lines = [(t, max(10, int(sz * k)), c) for t, sz, c in lines]
     f = f"fontfile='{sbs.esc_path(font)}':" if font else ""
     y = 40
     parts = []
@@ -531,10 +647,27 @@ def concat(parts: list[Path], out: Path) -> None:
 
 
 # ---- stats cards --------------------------------------------------------------------------------------------------
-METRICS = [("goals", "Goals", "{:g}"), ("shots", "Shots on target", "{:g}"), ("orbits", "Orbit moments", "{:g}"),
-           ("goal_side_pct", "Orbits via goal side %", "{:.0f}"), ("behind_median_s", "Median s to get behind", "{:.1f}"),
-           ("got_behind_pct", "Got behind the ball %", "{:.0f}"), ("lost_pct", "Lost the ball in orbit %", "{:.0f}"),
-           ("possession_pct", "Possession proxy %", "{:.0f}"), ("own_goal_dist_m", "Ball to own goal, mean m", "{:.1f}")]
+def frac_cell(pct, k, n) -> str:
+    return "-" if pct is None else f"{pct:.0f} ({k}/{n})"
+
+
+def cells(st: dict) -> list[tuple[str, str, float | None]]:
+    """One team's rows: [(label, text, number for the change column)]. Striker rows first (the change under test only
+    affects the striker's chase/adjust orbit), then all players (keeper clearances included), then the rest."""
+    out: list[tuple[str, str, float | None]] = []
+    for who, o in (("striker", st["striker"]), ("all players", st)):
+        n, ns = o["orbits"], o["sided"]
+        med = o["behind_median_s"]
+        out += [(f"{who}: orbit moments", f"{n}", n),
+                (f"{who}: with a clear side", f"{ns}", ns),
+                (f"{who}: goal side %", frac_cell(o["goal_side_pct"], o["goal_side_k"], ns), o["goal_side_pct"]),
+                (f"{who}: median s to behind", fmt(med, "{:.1f}"), med),
+                (f"{who}: got behind %", frac_cell(o["got_behind_pct"], o["got_behind_k"], n), o["got_behind_pct"]),
+                (f"{who}: lost the ball %", frac_cell(o["lost_pct"], o["lost_k"], n), o["lost_pct"])]
+    out += [("goals", f"{st['goals']}", st["goals"]), ("shots on target", f"{st['shots']}", st["shots"]),
+            ("possession proxy %", fmt(st["possession_pct"], "{:.0f}"), st["possession_pct"]),
+            ("ball to own goal, mean m", fmt(st["own_goal_dist_m"], "{:.1f}"), st["own_goal_dist_m"])]
+    return out
 
 
 def fmt(v, pat: str) -> str:
@@ -545,28 +678,28 @@ def stats_table_lines(matches: list[dict], a_name: str) -> list[str]:
     """Plain-text table: one column per match and team."""
     cols = []
     for m in matches:
-        cols.append((f"M{m['n']} A ({a_name})", m["stats"]["home"]))
-        cols.append((f"M{m['n']} B ({m['b_name']})", m["stats"]["away"]))
-    w0 = max(len(lbl) for _, lbl, _ in METRICS) + 2
-    cw = max(len(c[0]) for c in cols) + 2
+        cols.append((f"M{m['n']} A ({a_name})", cells(m["stats"]["home"])))
+        cols.append((f"M{m['n']} B ({m['b_name']})", cells(m["stats"]["away"])))
+    w0 = max(len(lbl) for lbl, _, _ in cols[0][1]) + 2
+    cw = max(max(len(c[0]) for c in cols), 10) + 2
     lines = ["".ljust(w0) + "".join(c[0].rjust(cw) for c in cols)]
-    for key, lbl, pat in METRICS:
-        lines.append(lbl.ljust(w0) + "".join(fmt(c[1][key], pat).rjust(cw) for c in cols))
+    for i, (lbl, _, _) in enumerate(cols[0][1]):
+        lines.append(lbl.ljust(w0) + "".join(c[1][i][1].rjust(cw) for c in cols))
     return lines
 
 
 def headline_lines(base: dict, var: dict, a_name: str) -> list[str]:
     """Team B in the baseline match vs team B in the variant match, team A as the control."""
     bn, vn = base["b_name"], var["b_name"]
-    w0 = max(len(lbl) for _, lbl, _ in METRICS) + 2
-    rows = ["".ljust(w0) + f"{'B ' + bn:>12}{'B ' + vn:>12}{'change':>10}{'A ' + a_name + ' M1/M2':>16}"]
-    for key, lbl, pat in METRICS:
-        b, v = base["stats"]["away"][key], var["stats"]["away"][key]
-        d = "-" if b is None or v is None else f"{v - b:+.1f}".replace(".0", "")
-        a1, a2 = base["stats"]["home"][key], var["stats"]["home"][key]
-        ctl = f"{fmt(a1, pat)} / {fmt(a2, pat)}"
-        rows.append(lbl.ljust(w0) + f"{fmt(b, pat):>12}{fmt(v, pat):>12}{d:>10}{ctl:>16}")
-    return rows
+    cb, cv = cells(base["stats"]["away"]), cells(var["stats"]["away"])
+    ca1, ca2 = cells(base["stats"]["home"]), cells(var["stats"]["home"])
+    w0 = max(len(lbl) for lbl, _, _ in cb) + 2
+    head = ["".ljust(w0) + f"{'B ' + bn:>12}{'B ' + vn:>12}{'change':>10}{'A ' + a_name + ' M1/M2':>26}"]
+    rows = []
+    for (lbl, tb, nb), (_, tv, nv), (_, t1, _), (_, t2, _) in zip(cb, cv, ca1, ca2):
+        d = "-" if nb is None or nv is None else f"{nv - nb:+.1f}".removesuffix(".0")
+        rows.append(lbl.ljust(w0) + f"{tb:>12}{tv:>12}{d:>10}{t1 + ' / ' + t2:>26}")
+    return head + rows
 
 
 # ---- orchestration ------------------------------------------------------------------------------------------------
@@ -585,11 +718,23 @@ def sim_replay(state_dir: str, shots_file: Path, out: Path, workspaces: Path) ->
         raise SystemExit(f"sim_replay failed ({r.returncode}):\n{r.stdout[-3000:]}")
 
 
+def event_sims(e: dict, sims: list[float]) -> tuple[float, float]:
+    """Sim time of an event's first/last row. A goal is seen in the first PLAYING row AFTER the goal stoppage (the
+    trace has no rows during READY/SET), so it is anchored at the row before: the play that scored, not the pause."""
+    i0, i1 = e["i0"], e["i1"]
+    if e["kind"] == "goal" and i0 > 0:
+        i0 = i1 = i0 - 1
+    return sims[i0], sims[i1]
+
+
 def load_match(n: int, prefix: Path, label: str, a_name: str, b_name: str, kind: str, a: argparse.Namespace) -> dict:
     rows = load_trace(prefix)
     if not rows:
         raise SystemExit(f"{prefix}.trace.jsonl is empty")
     sl = StateLog(Path(str(prefix) + ".state"))
+    problem = coverage_problem(rows, sl)
+    if problem:
+        raise SystemExit(f"{prefix}: {problem}; the highlights would be cut from the wrong moments")
     sims = rows_sim_times(rows, sl.first, sl.last, sl.sim_of_wall)
     orbits, goals, shots = detect_orbits(rows), detect_goals(rows), detect_shots(rows)
     chosen = select_highlights(orbits, goals, shots, kind, a.max_shots, a.max_orbits)
@@ -600,9 +745,9 @@ def load_match(n: int, prefix: Path, label: str, a_name: str, b_name: str, kind:
         pass
     for lst in (orbits, goals, shots):
         for e in lst:
-            e["sim0"], e["sim1"] = sims[e["i0"]], sims[e["i1"]]
+            e["sim0"], e["sim1"] = event_sims(e, sims)
     return {"n": n, "prefix": prefix, "label": label, "a_name": a_name, "b_name": b_name, "kind": kind, "rows": rows,
-            "sl": sl, "sims": sims, "orbits": orbits, "goals": goals, "shots": shots, "chosen": chosen,
+            "sl": sl, "sims": sims, "segs": match_segments(rows, sims), "orbits": orbits, "goals": goals, "shots": shots, "chosen": chosen,
             "stats": match_stats(rows, orbits, goals, shots), "meta": meta}
 
 
@@ -610,12 +755,6 @@ def plan_clips(m: dict) -> None:
     for h in m["chosen"]:
         h["clips"] = build_clips(h, h["sim0"], h["sim1"], m["sl"].first, m["sl"].last)
         h["text"] = event_text(h, m["a_name"], m["b_name"])
-
-
-def t_of_sim(m: dict, sim: float) -> float:
-    """PLAYING seconds of the trace at a sim time."""
-    i = bisect.bisect_left(m["sims"], sim)
-    return m["rows"][min(i, len(m["rows"]) - 1)]["t"]
 
 
 def render_match(m: dict, work: Path, out: Path, workspaces: Path, tmp: Path, full: bool) -> list[Path]:
@@ -632,14 +771,15 @@ def render_match(m: dict, work: Path, out: Path, workspaces: Path, tmp: Path, fu
         got, want = sbs.duration(str(raw)), sum(c["dur"] for _, c in clips)
         if abs(got - want) > 0.05 * len(clips) + 1:
             log(f"WARNING: raw render is {got:.1f} s, planned {want:.1f} s; clip cuts may be off")
-        pos = 0.0
+        pos = 0   # in frames: each clip is exactly the frames sim_replay rendered for it (c["frames"])
         for k, (h, c) in enumerate(clips):
-            dur = round(c["dur"] * FPS) / FPS
             seg = work / f"match{m['n']}_clip{k:02d}.mp4"
-            overlay_clip(raw, pos, dur, seg, m["label"], h["text"], c["angle"],
-                         t_of_sim(m, c["t0"]), c["speed"], tmp)
+            plan = clock_plan(m["segs"], c["t0"], c["t0"] + c["frames"] / FPS * c["speed"], c["speed"])
+            # start half a frame early: the cut lands between frames, so none of the previous clip's tail is kept
+            overlay_clip(raw, max(0.0, (pos - 0.5) / FPS), c["frames"] / FPS, seg, m["label"], h["text"], c["angle"],
+                         plan, c["speed"], tmp)
             segs.append(seg)
-            pos += dur
+            pos += c["frames"]
     if full:
         sl = m["sl"]
         shots_file = work / f"match{m['n']}.full.shots.json"
@@ -647,9 +787,9 @@ def render_match(m: dict, work: Path, out: Path, workspaces: Path, tmp: Path, fu
         raw = work / f"match{m['n']}.full.raw.mp4"
         log(f"match {m['n']}: rendering the full match ({sl.last - sl.first:.0f} s)")
         sim_replay(state, shots_file, raw, workspaces)
+        plan = clock_plan(m["segs"], sl.first + 0.05, sl.last - 0.05, 1.0)
         overlay_clip(raw, 0.0, sbs.duration(str(raw)), out / f"match{m['n']}_full.mp4", m["label"],
-                     "Full match, wide view, Team B defends the bottom goal", "wide 1x",
-                     t_of_sim(m, sl.first + 0.05), 1.0, tmp)
+                     "Full match, wide view, Team B defends the bottom goal", "wide 1x", plan, 1.0, tmp)
     return segs
 
 
@@ -658,7 +798,8 @@ def summary_md(matches: list[dict], a_name: str, args) -> str:
            "team B is the brain under test. The sim is not deterministic, so the matches are not bit-identical: "
            "read the stats as a guide and judge the behaviour from the highlights.", ""]
     for m in matches:
-        out.append(f"- Match {m['n']}: {m['label']} ({m['meta'].get('half_minutes', '?')} min halves, "
+        name = m["label"] if m["label"].startswith(f"Match {m['n']}") else f"Match {m['n']}: {m['label']}"
+        out.append(f"- {name} ({m['meta'].get('half_minutes', '?')} min halves, "
                    f"seed {m['meta'].get('seed', '?')}, {m['meta'].get('home_brain', '?')} vs "
                    f"{m['meta'].get('away_brain', '?')})")
     out += ["", "## Stats", "", "```"] + stats_table_lines(matches, a_name) + ["```", ""]
