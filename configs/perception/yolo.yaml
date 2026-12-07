@@ -36,7 +36,7 @@ camera:
   info: "/{robot}/camera/color/camera_info"
 
 # Optional (defaults keep the behaviour above; see yolo_robot_parity.yaml for an example):
-#   letterbox: center          # center (gray 114 padding) | top_left (robot style: zero pad right/bottom)
-#   channel_order: bgr         # bgr (as is) | rgb (the robot feeds RGB to the network)
+#   letterbox: center          # center (gray 114 padding) | top_left (robot style: gray 114 pad right/bottom)
+#   channel_order: rgb         # rgb (default; the robot feeds RGB to the network) | bgr
 #   class_confidence: {Ball: 0.7}   # per-class floor, applied after `confidence`
 #   debug_image: {enabled: false, hz: 15, quality: 70, scale: 1.0}   # /<robot>/soccer/debug/detection_img

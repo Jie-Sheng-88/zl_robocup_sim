@@ -59,7 +59,7 @@ class Yolo:
     """Ultralytics YOLOv8 ONNX export: output (1, 4 + n_cls, anchors), boxes cx cy w h."""
 
     def __init__(self, path: str, threads: int = 4, letterbox: str = "center",
-                 channel_order: str = "bgr", class_floors: dict | None = None, names=()):
+                 channel_order: str = "rgb", class_floors: dict | None = None, names=()):
         so = ort.SessionOptions()
         so.intra_op_num_threads = threads
         so.inter_op_num_threads = 1
@@ -85,9 +85,11 @@ class Yolo:
             canvas = np.full((self.size, self.size, 3), 114, np.uint8)
             canvas[oy:oy + nh, ox:ox + nw] = bgr[ys][:, xs]
         else:
-            # the robot's: bilinear resize, zero padding right and bottom
-            canvas = np.zeros((self.size, self.size, 3), np.uint8)
-            canvas[:nh, :nw] = cv2.resize(bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
+            # the robot's: gray 114 padding right and bottom to a square at full size, then a bilinear resize
+            side = max(w, h)
+            square = np.full((side, side, 3), 114, np.uint8)
+            square[:h, :w] = bgr
+            canvas = cv2.resize(square, (self.size, self.size), interpolation=cv2.INTER_LINEAR)
         if self.channel_order == "rgb":
             canvas = canvas[:, :, ::-1]
         x = np.ascontiguousarray(canvas.transpose(2, 0, 1))[None].astype(np.float32) / 255.0
@@ -173,7 +175,7 @@ class PerceptionNode(Node):
         floors = {str(k): float(v) for k, v in (cfg.get("class_confidence") or {}).items()}
         self.model = Yolo(model_path, int(cfg.get("threads", 4)),
                           letterbox=str(cfg.get("letterbox", "center")),
-                          channel_order=str(cfg.get("channel_order", "bgr")),
+                          channel_order=str(cfg.get("channel_order", "rgb")),
                           class_floors=floors, names=self.names)
         self.depth = None
         self.k = None

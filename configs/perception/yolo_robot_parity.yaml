@@ -10,8 +10,8 @@
 model_path: "sim_data_det_0126.onnx"
 threads: 4
 
-# Robot preprocessing: BGR -> RGB, long side resized to the model input, zero padding right and
-# bottom (top-left anchored), / 255.
+# Robot preprocessing: BGR -> RGB, gray (114) padding right and bottom to a square (top-left anchored),
+# bilinear resize to the model input, / 255.
 letterbox: top_left
 channel_order: rgb
 
