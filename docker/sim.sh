@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # Build and run zl_robocup_sim in a ROS 2 Humble container, on any Linux host (no ROS needed on the host).
 #
+#   docker/sim.sh up [OPTIONS]        everything in one go: image (if missing), container (if not running), build (if
+#                                     never built), ./robocup_sim up, standup, and the window layout on the host:
+#                                       --players N      N robots a side, robot_01.. and robot_04.. (default 3: 3v3)
+#                                       --robots "..."   exactly these robots instead
+#                                       --no-standup     leave the robots lying down
+#                                       --no-layout      don't arrange the viewer and the referee panels
+#                                     any other option goes to `robocup_sim up` (--headless, --ball-source yolo, ...)
+#   docker/sim.sh down [--stop]       ./robocup_sim down; --stop also removes the container
 #   docker/sim.sh image               build the image
 #   docker/sim.sh start               start the long-lived container (host network)
 #   docker/sim.sh build [ARGS]        write inventory.local.yaml, then ./build.sh ARGS (colcon args) in the container
@@ -155,9 +163,46 @@ case "$cmd" in
   sim)
     write_inventory
     in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim $(printf '%q ' "$@")" ;;
+  up)
+    players=3 robots="" standup=1 layout=1 pass=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --players) players="${2:?--players N}"; shift 2 ;;
+        --robots) robots="${2:?--robots LIST}"; shift 2 ;;
+        --no-standup) standup=0; shift ;;
+        --no-layout) layout=0; shift ;;
+        *) pass+=("$1"); shift ;;
+      esac
+    done
+    case "$players" in 1|2|3) ;; *) die "--players must be 1, 2 or 3" ;; esac
+    if [ -z "$robots" ]; then
+      for i in $(seq 1 "$players"); do robots+="robot_0$i robot_0$((i + 3)) "; done
+    fi
+    headless=0; for a in ${pass[@]+"${pass[@]}"}; do [ "$a" = --headless ] && headless=1; done
+    docker image inspect "$IMAGE" >/dev/null 2>&1 || "$0" image
+    running || "$0" start
+    [ -f "$REPO/install/setup.bash" ] || "$0" build
+    [ -f "$BRAIN_WS/install/setup.bash" ] || "$0" build-brain "$BRAIN_WS"
+    write_inventory
+    extra=""; [ ${#pass[@]} -gt 0 ] && extra="$(printf '%q ' "${pass[@]}")"
+    # The container has no browser: the layout helper runs on the host instead (it opens the referee panels there).
+    in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim up --role all --robots $(printf '%q' "${robots% }") --no-layout $extra"
+    if [ "$layout" = 1 ] && [ "$headless" = 0 ] && [ -n "${DISPLAY:-}" ] && command -v python3 >/dev/null; then
+      mkdir -p "$REPO/runtime"
+      nohup python3 "$REPO/tools/viewer_layout.py" >"$REPO/runtime/layout.log" 2>&1 &
+      echo "sim.sh: arranging the windows (log: runtime/layout.log)"
+    fi
+    if [ "$standup" = 1 ]; then
+      in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim standup"
+    fi
+    echo "sim.sh: up. Set PLAYING in the referee panel (http://127.0.0.1:8090); stop with: docker/sim.sh down" ;;
+  down)
+    if running; then in_ctr "cd /ws/zl_robocup_sim && ./robocup_sim down"; fi
+    [ "${1:-}" = --stop ] && "$0" stop
+    true ;;
   exec)  in_ctr "$*" ;;
   shell) running || die "container $NAME is not running"; docker exec -it -w /ws "$NAME" bash ;;
   stop)  docker rm -f "$NAME" >/dev/null 2>&1 && echo "sim.sh: removed $NAME" || true ;;
-  help|-h|--help) sed -n '2,23p' "$0" ;;
+  help|-h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' ;;
   *) die "unknown command: $cmd (try help)" ;;
 esac
