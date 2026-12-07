@@ -209,6 +209,10 @@ StateLog ReadStateLog(const std::string& path) {
   log.nq = nq;
   std::vector<double> rec(2 + nq);
   while (std::fread(rec.data(), sizeof(double), rec.size(), f) == rec.size()) {  // a truncated last record is dropped
+    if (!log.t.empty() && rec[0] < log.t.back()) {
+      Fail(path + ": sim time decreases at record " + std::to_string(log.t.size()) + " (" + std::to_string(log.t.back()) +
+           " -> " + std::to_string(rec[0]) + "): the log contains a sim reset; log each stretch separately");
+    }
     log.t.push_back(rec[0]);
     log.qpos.insert(log.qpos.end(), rec.begin() + 2, rec.end());
   }
@@ -418,12 +422,19 @@ int main(int argc, char** argv) {
     if (!s.focus.empty() && !sc.robot_body.count(s.focus)) Fail("focus_robot '" + s.focus + "' is not in meta.json");
   }
 
-  // Quaternion parts of free/ball joints are taken from the nearest record, not interpolated.
+  // Quaternion parts of free/ball joints: nlerp between records (nearest record across a gap).
   std::vector<char> is_quat(m->nq, 0);
+  std::vector<int> quat_adr;
   for (int j = 0; j < m->njnt; ++j) {
     const int adr = m->jnt_qposadr[j];
-    if (m->jnt_type[j] == mjJNT_FREE) for (int k = 3; k < 7; ++k) is_quat[adr + k] = 1;
-    if (m->jnt_type[j] == mjJNT_BALL) for (int k = 0; k < 4; ++k) is_quat[adr + k] = 1;
+    if (m->jnt_type[j] == mjJNT_FREE) {
+      for (int k = 3; k < 7; ++k) is_quat[adr + k] = 1;
+      quat_adr.push_back(adr + 3);
+    }
+    if (m->jnt_type[j] == mjJNT_BALL) {
+      for (int k = 0; k < 4; ++k) is_quat[adr + k] = 1;
+      quat_adr.push_back(adr);
+    }
   }
 
   // ---- GL: hidden window + offscreen buffer
@@ -479,6 +490,20 @@ int main(int argc, char** argv) {
     const double* b = log.Q(hi);
     for (int q = 0; q < m->nq; ++q) {
       d->qpos[q] = (is_quat[q] || gap) ? (u < 0.5 ? a[q] : b[q]) : a[q] + u * (b[q] - a[q]);
+    }
+    if (!gap) {  // quaternions: normalised lerp, on the shorter arc
+      for (const int q0 : quat_adr) {
+        double dot = 0.0;
+        for (int k = 0; k < 4; ++k) dot += a[q0 + k] * b[q0 + k];
+        const double sgn = dot < 0.0 ? -1.0 : 1.0;
+        double nrm = 0.0;
+        for (int k = 0; k < 4; ++k) {
+          d->qpos[q0 + k] = a[q0 + k] + u * (sgn * b[q0 + k] - a[q0 + k]);
+          nrm += d->qpos[q0 + k] * d->qpos[q0 + k];
+        }
+        nrm = std::sqrt(nrm);
+        if (nrm > 1e-12) for (int k = 0; k < 4; ++k) d->qpos[q0 + k] /= nrm;
+      }
     }
     d->time = t;
     mj_forward(m, d);

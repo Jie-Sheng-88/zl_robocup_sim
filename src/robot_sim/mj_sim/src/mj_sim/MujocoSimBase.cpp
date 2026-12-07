@@ -705,7 +705,12 @@ void MujocoSimBase::StateLogOpen(const std::string& dir) {
     return;
   }
   const std::string mjb = dir + "/model.mjb";
-  mj_saveModel(m_, mjb.c_str(), nullptr, 0);
+  mj_saveModel(m_, mjb.c_str(), nullptr, 0);  // returns void: check the file
+  const auto mjb_size = std::filesystem::file_size(mjb, ec);
+  if (ec || mjb_size == 0) {
+    std::printf("[mj_sim] statelog: ERROR: model.mjb missing or empty in %s, not logging\n", dir.c_str());
+    return;
+  }
   {
     std::ofstream meta(dir + "/meta.json");
     meta << "{\"nq\": " << m_->nq << ", \"nbody\": " << m_->nbody << ", \"timestep\": " << m_->opt.timestep
@@ -715,6 +720,11 @@ void MujocoSimBase::StateLogOpen(const std::string& dir) {
       meta << ", " << extra;
     }
     meta << "}\n";
+    meta.flush();
+    if (!meta) {
+      std::printf("[mj_sim] statelog: ERROR: cannot write %s/meta.json, not logging\n", dir.c_str());
+      return;
+    }
   }
   statelog_fp_ = std::fopen((dir + "/state.bin").c_str(), "wb");
   if (statelog_fp_ == nullptr) {
