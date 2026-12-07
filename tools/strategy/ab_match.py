@@ -261,6 +261,22 @@ def statelog(cmd: str, path: Path | None = None) -> None:
     time.sleep(0.5)
 
 
+def statelog_start(state_dir: Path) -> None:
+    """Start the state log and check the sim really began it: state.bin with more than its 12-byte header must appear
+    within ~5 s. If not, publish `start` once more (safe: no log exists yet), then fail loudly."""
+    for attempt in (1, 2):
+        statelog("start", state_dir)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            f = state_dir / "state.bin"
+            if f.exists() and f.stat().st_size > 12:
+                return
+            time.sleep(0.25)
+        log(f"statelog: no records in {state_dir}/state.bin after 5 s (attempt {attempt})")
+    raise SystemExit(f"the sim did not start the state log in {state_dir} (no state.bin records after two `start`s); "
+                     "is the sim up with a model loaded?")
+
+
 def kickoff(a) -> None:
     """INITIAL -> READY -> SET -> PLAYING on the panel, as an operator would click it."""
     for state, wait in ((1, a.ready_secs), (2, 5.0), (3, 0.0)):  # READY, SET, PLAYING
@@ -353,11 +369,11 @@ def _run(a, n: int, tag: str) -> None:
         quick_place(a)
         time.sleep(1.0)
         if a.statelog:
-            statelog("start", state_dir)
+            statelog_start(state_dir)
         ui({"cmd": "patch", "patch": {"state": 3}})  # straight to PLAYING
     else:
         if a.statelog:
-            statelog("start", state_dir)
+            statelog_start(state_dir)
         kickoff(a)
     deadline = time.monotonic() + limit
     last, shots_done = "", None

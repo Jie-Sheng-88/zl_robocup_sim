@@ -11,6 +11,9 @@ highlights.py turns the traces and state logs into highlights.mp4, match<n>_full
 events.json in --out. --skip-matches reruns just the highlights on the matches already in --out. --build builds both
 workspaces first (docker/sim.sh build-brain ... -DENABLE_RERUN=OFF).
 
+A match whose <tag>_1.json, trace and state log all exist in --out is reused, not replayed; a match that fails has
+its partial outputs renamed to *.failed, so a rerun plays it again.
+
 Each match leaves a state log (model.mjb is about 180 MB) in --out/<tag>_1.state/.
 """
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -47,6 +51,29 @@ def brain_problems(exes: set[str], main: str, other: str) -> list[str]:
         if not any(e.startswith(root) for e in exes):
             out.append(f"no brain_node ran from {ws}")
     return out
+
+
+def match_complete(out: Path, tag: str) -> bool:
+    """The match's outputs are all there: result json, trace, and a state log with records."""
+    state = out / f"{tag}_1.state" / "state.bin"
+    return ((out / f"{tag}_1.json").exists() and (out / f"{tag}_1.trace.jsonl").exists()
+            and state.exists() and state.stat().st_size > 12)
+
+
+def set_aside(out: Path, tag: str) -> list[Path]:
+    """Rename the match's partial outputs (<tag>_1*) to *.failed so a rerun can play it again."""
+    moved = []
+    for p in sorted(out.glob(f"{tag}_1*")):
+        if p.name.endswith(".failed"):
+            continue
+        dest = p.with_name(p.name + ".failed")
+        if dest.is_dir():
+            shutil.rmtree(dest)
+        elif dest.exists() or dest.is_symlink():
+            dest.unlink()
+        p.rename(dest)
+        moved.append(dest)
+    return moved
 
 
 def play(tag: str, brain_b: str, args, main: str, out: Path, env: dict, workspaces: Path) -> None:
@@ -93,6 +120,8 @@ def main() -> int:
     ap.add_argument("--build", action="store_true", help="build both workspaces first")
     ap.add_argument("--skip-matches", action="store_true", help="only rerun highlights.py on the existing matches")
     args, rest = ap.parse_known_args()   # rest goes to highlights.py (e.g. --max-orbits 4 --no-full)
+    if args.seed <= 0:
+        ap.error("--seed must be > 0 (a seed of 0 or less does not fix the spawn poses)")
 
     workspaces = ba.workspaces_root()
     wss = {"main": str(Path(args.main).resolve()), "pr": str(Path(args.pr).resolve())}
@@ -116,12 +145,23 @@ def main() -> int:
 
     t_matches = time.monotonic()
     if not args.skip_matches:
-        for tag in ("match1", "match2"):
-            if (out / f"{tag}_1.trace.jsonl").exists():
-                raise SystemExit(f"{out / (tag + '_1.trace.jsonl')} exists: use another --out, or --skip-matches")
-        ba.sim("down", check=False, env=env)
-        play("match1", wss["main"], args, wss["main"], out, env, workspaces)
-        play("match2", wss["pr"], args, wss["main"], out, env, workspaces)
+        todo = []
+        for tag, brain_b in (("match1", wss["main"]), ("match2", wss["pr"])):
+            if match_complete(out, tag):
+                log(f"{tag}: reusing the finished match in {out} ({tag}_1.json, trace, state log)")
+                continue
+            if set_aside(out, tag):
+                log(f"{tag}: partial outputs from an earlier run moved aside as {tag}_1*.failed")
+            todo.append((tag, brain_b))
+        if todo:
+            ba.sim("down", check=False, env=env)
+        for tag, brain_b in todo:
+            try:
+                play(tag, brain_b, args, wss["main"], out, env, workspaces)
+            except BaseException:   # SystemExit, Ctrl-C: keep the evidence, free the names for a rerun
+                moved = set_aside(out, tag)
+                log(f"{tag} failed: partial outputs moved aside ({len(moved)} *.failed); rerun to play it again")
+                raise
     t_matches = time.monotonic() - t_matches
     for tag in ("match1", "match2"):
         if not (out / f"{tag}_1.trace.jsonl").exists() or not (out / f"{tag}_1.state" / "state.bin").exists():
