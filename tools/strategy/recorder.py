@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Record a match on this repo's sim (the sim + two brain workspaces) as a soccerSim-format trace.
+"""Record a match on this repo's sim (the sim + two brain workspaces) as a JSONL trace.
 
 Writes <out>.trace.jsonl (one JSON row per 0.1 s of PLAYING, the schema match_node._trace_row writes) and
-<out>.json (score, play time, meta), in the format soccerSim's game_stats.py / render_replay.py read.
+<out>.json (score, play time, meta).
 
 Inputs, all on the internal DDS domain (10) that the sim and its ground-truth relay publish on:
   /sim/ball_pose                      geometry_msgs/Point   world frame
@@ -10,7 +10,7 @@ Inputs, all on the internal DDS domain (10) that the sim and its ground-truth re
   /soccer/brain_strategy/<robot>      std_msgs/String       brain JSON: role, decision ("dec"), gc state
   /soccer/game_controller             game_controller_interface/GameControlData (the brain workspace's messages)
 
-Frame: soccerSim's convention is "home defends -x". Team A (home here) attacks -x in the zl world, so rows are
+Frame: this tool's convention is "home defends -x". Team A (home here) attacks -x in the zl world, so rows are
 written in the world rotated by 180 deg: x' = -x, y' = -y, theta' = theta + pi. That is exactly team A's own
 ground-truth frame. The sim does not swap ends at half time, so the frame is fixed for the whole match.
 
@@ -40,8 +40,8 @@ except ImportError:  # sim workspace not sourced: record poses only
 
 ROOT = Path(__file__).resolve().parent.parent.parent  # the sim repo
 TRACE_HZ = 10.0
-# The sim pitch: goal lines |x| = 7, touch lines |y| = 4.5 (match_manager.py); the rest from the brain FD_ADULTSIZE, in
-# soccer_sim.config.FieldDims field names; render_replay draws the pitch from this.
+# The sim pitch: goal lines |x| = 7, touch lines |y| = 4.5 (match_manager.py); the rest from the brain FD_ADULTSIZE.
+# Written to the meta file so a viewer can draw the pitch.
 FIELD_ADULTSIZE = {"length": 14.0, "width": 9.0, "penalty_dist": 2.1, "goal_width": 2.6, "circle_radius": 1.5,
                    "penalty_area_length": 3.0, "penalty_area_width": 5.8, "goal_area_length": 1.0,
                    "goal_area_width": 4.0}
@@ -162,7 +162,7 @@ class Recorder(Node):
                 robots.append({"id": int(r["player_id"]), "team": "home" if r["team"] == "A" else "away",
                                "x": round(p[0], 3), "y": round(p[1], 3), "theta": round(p[2], 3),
                                "decision": s.get("dec"), "player_role": s.get("role") or r.get("role"),
-                               # soccerSim brain telemetry the brain does not publish: present but empty
+                               # brain telemetry fields the brain does not publish: present but empty
                                "im_lead": None, "outfield_rank": None, "role_own_view": None, "comm_mode": None,
                                "links": [], "fused_ball": None, "own_ball": None,
                                "robot": r["name"], "penalized": bool(int(s.get("pen", 0) or 0))})

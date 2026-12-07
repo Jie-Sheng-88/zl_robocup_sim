@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Play recorded A/B matches (or keeper drills) on this repo's sim with two brain workspaces.
 
-Run natively from the sim's own environment (Ubuntu 22.04 + ROS 2 Humble), the same place `./robocup_sim` runs.
-Ported from soccerSim's docker/z01 tools (match runner, recorder, keeper drill shooter and grader).
+Run from the sim's own environment (ROS 2 Humble, e.g. `docker/sim.sh exec "python3 tools/strategy/ab_match.py ..."`),
+the same place `./robocup_sim` runs.
 One match:
   1. write roster.local.yaml (1v1, 2v2, 3v3 or --lineup) in the repo root and bring the sim up without its
      built-in referee: `up --role control`, `up --role sim --no-match`, then one `up --role brain` with
