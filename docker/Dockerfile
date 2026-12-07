@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # zl_robot 1.2.26 needs numpy<2 (apt cv_bridge is built against NumPy 1.x) and onnxruntime for its policies.
-RUN python3 -m pip install --no-cache-dir "numpy>=1.24,<2" "onnxruntime>=1.18,<1.24" pynacl
+RUN python3 -m pip install --no-cache-dir "numpy>=1.24,<2" "onnxruntime>=1.18,<1.24" pynacl "rerun-sdk==0.20.3"
 
 # ONNX Runtime C++ (headers + libs) for brain packages that link it (e.g. a vision package): Microsoft's official
 # Microsoft.ML.OnnxRuntime package on nuget.org, which carries the same headers and linux-x64 libraries as the
