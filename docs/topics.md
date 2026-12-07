@@ -42,6 +42,7 @@
 | `/<r>/perception/target_destination` | geometry_msgs/Point | 基座系进攻球门 |
 | `/<r>/perception/target_goal_normal` | geometry_msgs/Vector3 | 基座系进攻方向 |
 | `/<r>/perception/obstacles` | geometry_msgs/PoseArray | YOLO 对手/人（相机光学系；`--ball-source yolo`） |
+| `/<r>/soccer/debug/detection_img` | sensor_msgs/CompressedImage | YOLO 标注图（jpeg q70，≤15 fps，机器人视觉节点同款绘制；`--yolo` / `--ball-source yolo`；match manager 的 Camera 页与 `tools/rerun_camera.py` 订阅） |
 
 `--ball-source yolo` 时中继的 `perception/ball` 与 `perception/target_point` 由 `tools/yolo_perception.py` 接管，球位置用 `/<r>/head_to_base`（相机光学系→躯干系；该话题无发布者时用 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 按 Z01 头部链计算）转到基座系；GT 的 `ground_truth_ball/pose` 仍由中继发布。
 
