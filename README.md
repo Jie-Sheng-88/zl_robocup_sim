@@ -124,7 +124,7 @@ cd robocup_sim
 | `--headless` | 关闭 MuJoCo 窗口 |
 | `--cameras robot_01,robot_02` | 按台开启深度相机（只影响渲染出的 `sim.yaml`） |
 | `--camera-size WxH` | 相机分辨率（默认 MJCF 的 64x36），如 `640x360` |
-| `--ball-source gt/yolo` | `gt`=中继真值（默认）；`yolo`=头部相机 YOLO 球/对手 |
+| `--ball-source gt/fov/yolo` | `gt`=中继真值（默认）；`fov`=仅在头部相机视场内用 GT；`yolo`=头部相机 YOLO 球/对手 |
 | `--yolo-model PATH` | 覆盖 yolo-config 的 `model_path` |
 | `--yolo-config PATH` | YOLO 配置（默认 `configs/perception/yolo.yaml`） |
 | `--host <name>` | 指定 inventory 主机；默认按本机 IP 匹配，匹配不到用第一个 host |
@@ -140,6 +140,16 @@ cd robocup_sim
 ```
 
 `--ball-source yolo` 会自动为上场机器人打开相机（默认 640x360），并让中继停发 `perception/ball` / `target_point`；YOLO 节点在基座系发布同样的话题。相机→基座的位姿优先用 `/robot/head_to_base/<r>`，没有发布者时按 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 用 Z01 头部链计算（与 zl `head_pose.py` 一致），所以 `--role sim` 也能用。同一模型的 `Opponent`/`Person` 会发布到 `/<r>/perception/obstacles`（相机光学系）。
+
+## GT-FOV 感知（可选）
+
+`--ball-source fov` 仍由中继发布 GT，但只有在球进入机器人头部相机视场（Z01 头部链 + `fov_h_deg`/`fov_v_deg`，默认 89°×58°，与训练相机模型一致）时才发布真实球位置；视场外发布 `confidence=0` 的零位球和零 `target_point`，让 RL manager 的球输入保持存活、adapter 按“未看见”处理。它不需要相机图像，也不启动 YOLO 节点。
+
+```bash
+./robocup_sim up --role all --ball-source fov
+```
+
+`ground_truth_ball` / `ground_truth_pose` 与 `target_destination` 仍照常发布。
 
 验证：
 
