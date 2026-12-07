@@ -30,3 +30,5 @@ __pycache__/
 /tools/gen_vendor_manifest.py
 /tools/sync_from_zl_robot.sh
 /.githooks/
+# strategy-testing outputs (tools/strategy)
+/results/
