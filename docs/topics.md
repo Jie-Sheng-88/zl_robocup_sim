@@ -14,6 +14,7 @@
 | `/sim/ball_pose`、`/sim/ball_twist` | geometry_msgs | sim |
 | `/sim/goal_team_a`、`/sim/goal_team_b` | geometry_msgs/Point | sim |
 | `/sim/set_ball_pose`、`/sim/set_ball_twist` | geometry_msgs | match → sim |
+| `/sim/set_robot_pose_0N` | geometry_msgs/Pose2D（世界系 x, y, theta） | 工具 → sim（把该机器人站立放到指定位姿 / place the robot there, standing） |
 | `/reload_robot_0N`、`/reload_all_robot`、`/reset_robot_0N`、`/reset_ball` | std_srvs/Trigger | 工具 → sim |
 
 ## zl 控制栈（域 10）
