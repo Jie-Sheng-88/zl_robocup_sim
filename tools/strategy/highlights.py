@@ -737,7 +737,12 @@ def load_match(n: int, prefix: Path, label: str, a_name: str, b_name: str, kind:
         raise SystemExit(f"{prefix}: {problem}; the highlights would be cut from the wrong moments")
     sims = rows_sim_times(rows, sl.first, sl.last, sl.sim_of_wall)
     orbits, goals, shots = detect_orbits(rows), detect_goals(rows), detect_shots(rows)
-    chosen = select_highlights(orbits, goals, shots, kind, a.max_shots, a.max_orbits)
+    if getattr(a, "orbits_only", False):
+        # only the variable team's striker orbits with a clear side: the behaviour a striker-orbit change is about
+        mine = [o for o in orbits if o["team"] == "away" and is_striker_orbit(o) and o["side"] != "none"]
+        chosen = select_highlights(mine, [], [], kind, 0, a.max_orbits)
+    else:
+        chosen = select_highlights(orbits, goals, shots, kind, a.max_shots, a.max_orbits)
     meta = {}
     try:
         meta = json.loads(Path(str(prefix) + ".json").read_text()).get("meta", {})
@@ -847,6 +852,8 @@ def main() -> int:
     ap.add_argument("--max-orbits", type=int, default=6)
     ap.add_argument("--max-minutes", type=float, default=8.0, help="cap on the highlights reel (drops the weakest orbits)")
     ap.add_argument("--no-full", action="store_true", help="skip the full-match renders")
+    ap.add_argument("--orbits-only", action="store_true",
+                    help="reel of team B's striker orbits with a clear side only (no goals or shots)")
     ap.add_argument("--title", default="Brain comparison in full matches")
     args = ap.parse_args()
     workspaces = ba.workspaces_root()
