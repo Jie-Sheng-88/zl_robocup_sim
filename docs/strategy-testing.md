@@ -282,6 +282,50 @@ It prints a `!!` line if a shot's plan differs between the two (it should not), 
   a small p (say below 0.05) means the keepers really differ; a large p means the sample cannot tell them apart;
 - saved/goal by shot speed for each keeper.
 
+## Highlights from several camera angles (state log + `sim_replay`)
+
+The live viewer has one camera and a headless sim has no GL, so a match is logged and rendered afterwards.
+
+1. Start the sim with a fixed spawn if you want the same starting poses again: `docker/sim.sh up ... --seed N`
+   (`spawn_seed` in the sim params; N > 0, default random; `errors.seed` is not touched).
+2. Log the state while the match runs: publish `start /ws/zl_robocup_sim/results/<name>` to `/sim/statelog`
+   (std_msgs/String, domain 10; same DDS setup as the helpers in `ab_match.py`), and `stop` at the end. Works headless.
+   Format: [topics.md](topics.md#state-log-format-simstatelog). Note the sim time of the window you want (the log's first
+   and last sim time are printed when `sim_replay` rejects a window).
+3. Render: `source /ws/zl_robocup_sim/install/setup.bash` then in the container
+
+   ```
+   ros2 run mj_sim sim_replay --dir /ws/zl_robocup_sim/results/<name> --shots shots.json --out clip.mp4 \
+       [--width 1280 --height 720 --fps 30]
+   ```
+
+   Rendering is offscreen through a hidden GLFW window, which still needs an X display: `docker/sim.sh` forwards the
+   host display when `$DISPLAY` is set on the host (run `docker/sim.sh start` with it set). ffmpeg encodes (libx264).
+
+`shots.json` is a list of shots rendered one after the other into one mp4:
+
+```json
+[{"t0": 193.0, "t1": 196.0, "speed": 1.0,
+  "camera": {"type": "free", "lookat": [0, 0, 0], "distance": 16, "azimuth": 90, "elevation": -90},
+  "camera_end": {"type": "free", "lookat": [3, 0, 0], "distance": 8, "azimuth": 90, "elevation": -60},
+  "focus_robot": "robot_05", "trail_s": 4.0, "guard": {"own_goal_x": -7.0}, "hold_s": 0.5}]
+```
+
+| Key | Meaning |
+|---|---|
+| `t0`, `t1` | sim-time window (must lie inside the log) |
+| `speed` | playback speed, 0.5 = slow motion |
+| `camera`, `camera_end` | camera at the start and (optional) end of the shot, interpolated linearly. Angles in degrees, MuJoCo free-camera convention (elevation -90 = straight down) |
+| `focus_robot` | `robot_0N`: draws a ring around it and, with `trail_s`, its path over the last `trail_s` seconds |
+| `guard` | `{"own_goal_x": X}`: line from the ball to the middle of the goal line at x = X |
+| `hold_s` | freeze the last frame for this long |
+
+Cameras: `{"type":"free","lookat":[x,y,z],"distance":d,"azimuth":a,"elevation":e}`,
+`{"type":"track","body":"<body or robot_0N>","distance":d,"azimuth":a,"elevation":e}`,
+`{"type":"behind","robot":"robot_0N","distance":d,"elevation":e,"height":z}` (azimuth follows the robot's heading;
+looks at the robot's x, y at height z). The ball always gets a marker. There is no text in the renderer; add it with
+ffmpeg `drawtext`. Bad input makes `sim_replay` exit non-zero with a message.
+
 ## Outputs
 
 In `--out-dir` (default `results/`, gitignored). If `<tag>_1.trace.jsonl` already exists, the tag gets a timestamp
