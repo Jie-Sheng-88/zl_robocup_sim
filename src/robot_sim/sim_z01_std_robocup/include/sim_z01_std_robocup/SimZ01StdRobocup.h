@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <geometry_msgs/msg/point.hpp>
+#include <geometry_msgs/msg/pose2_d.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/empty.hpp>
@@ -106,6 +107,8 @@ class SimZ01StdRobocup : public MujocoSimBase {
   rclcpp::Publisher<geometry_msgs::msg::Point>::SharedPtr goal_team_a_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Point>::SharedPtr goal_team_b_pub_;
   rclcpp::Subscription<geometry_msgs::msg::Point>::SharedPtr set_ball_pose_sub_;
+  // /sim/set_robot_pose_0N (Pose2D, world frame) moves that robot's base there, standing (like /reset_*).
+  std::vector<rclcpp::Subscription<geometry_msgs::msg::Pose2D>::SharedPtr> set_robot_pose_subs_;
   rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr set_ball_twist_sub_;
   rclcpp::Subscription<geometry_msgs::msg::Point>::SharedPtr ball_preview_sub_;
   std::vector<rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr> reload_robot_srvs_;
@@ -164,6 +167,8 @@ class SimZ01StdRobocup : public MujocoSimBase {
   std::array<std::atomic<double>, 3> ball_twist_req_{};
   std::atomic<bool> ball_preview_pending_{false};
   std::array<std::atomic<double>, 3> ball_preview_req_{};
+  std::atomic<std::uint32_t> robot_pose_mask_{0};
+  std::array<std::array<std::atomic<double>, 3>, RobotModelSpec::kRobotCount> robot_pose_req_{};
 };
 
 }  // namespace sim_z01_std_robocup
