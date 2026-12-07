@@ -188,7 +188,7 @@ class Recorder(Node):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--roster", type=Path, default=ROOT / "roster.local.yaml")
+    ap.add_argument("--roster", type=Path, default=ROOT / "runtime/ab_match.roster.yaml")
     ap.add_argument("--out", type=Path, required=True, help="output stem: writes STEM.trace.jsonl and STEM.json")
     ap.add_argument("--team-a", type=int, default=None, help="override team A's number (default: from roster)")
     ap.add_argument("--team-b", type=int, default=None, help="override team B's number (default: from roster)")

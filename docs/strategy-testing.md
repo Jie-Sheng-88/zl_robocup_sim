@@ -34,8 +34,8 @@ prefix; inside the container, give brain workspaces by their host path (they are
   to `~/agents/soccer/brain.yaml` before the brains start; an existing, different `brain.yaml` is saved as
   `brain.yaml.bak` and put back when the run ends. Without `--brain-config` that file is not touched.
 
-Only one sim run at a time: `ab_match.py` runs `./robocup_sim down` first and again at the end. It also overwrites
-`roster.local.yaml` in the repo root (gitignored, and picked up by `robocup_sim` automatically) and prints its path.
+Only one sim run at a time: `ab_match.py` runs `./robocup_sim down` first and again at the end. The match's line-up
+goes to `runtime/ab_match.roster.yaml`, passed to `up` with `--roster`; your own `roster.local.yaml` is left alone.
 
 ## Quick A/B match, 3v3
 
