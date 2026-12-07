@@ -23,19 +23,23 @@
 
     # 窗口相机：0 = 自由俯瞰全场（默认）；1..6 = 跟踪对应机器人。
     track_robot_index: 0
-    camera_distance: 16.0                # 俯瞰：机位到场地中心距离 (m)
-                                         #   WSL2 软件渲染可临时改 15.0（旧包调参），默认保持 16.0
+    camera_distance: 5.0                # 俯瞰：机位到瞄准点距离 (m)，Large 26x18 草地
+                                         #   WSL2 软件渲染可临时改 18.0（旧包调参），默认保持 24.0
     camera_azimuth: 90.0                 # 俯瞰：方位角
     camera_elevation: -35.0              # 俯瞰：俯角
                                          #   WSL2 软件渲染可临时改 -60.0（旧包调参），默认保持 -35.0
+    # 自由俯瞰相机的固定瞄准点（世界系，任意 x/y/z）。track_robot_index=0 时生效；
+    # track_robot_index=1..6 时相机跟随机器人，本组 lookat 参数不生效。
+    camera_lookat_x: 0.0                 # 俯瞰：看向的 X (m)
+    camera_lookat_y: -2.0                 # 俯瞰：看向的 Y (m)
     camera_lookat_z: 0.5                 # 俯瞰：看向的高度 (m)
 
-    # 出生点/重载规则：场地 x∈[-7,7]、y∈[-4.5,4.5]，球门在 x=±7.02。
-    # team A (robot_01~03) 在 y=+4.5 边线外、x∈[0,7]（+x 半场），守 +x 球门、攻 -x 球门；
+    # 出生点/重载规则：Large 场地 x∈[-11,11]、y∈[-7,7]，球门在 x=±11.02。
+    # team A (robot_01~03) 在 y=+7.0 边线外、x∈[0,11]（+x 半场），守 +x 球门、攻 -x 球门；
     # team B (robot_04~06) 在对角，守 -x 球门、攻 +x 球门。朝向场内（沿 y 轴指向场地中心）。
     sideline_margin: 0.7                 # 出生点在边线外多远 (m)
-    team_a_x_range: [0.5, 6.5]           # team A 沿边线的随机区间
-    team_b_x_range: [-6.5, -0.5]         # team B 沿边线的随机区间
+    team_a_x_range: [0.5, 10.5]          # team A 沿边线的随机区间
+    team_b_x_range: [-10.5, -0.5]        # team B 沿边线的随机区间
     min_teammate_distance: 1.0           # 同队两台之间的最小间距 (m)
     spawn_max_attempts: 50               # 出生/重载取点重采样次数上限（超过则放宽并告警）
 

@@ -71,8 +71,8 @@ BALL_RADIUS = 0.11
 BALL_SPAWN = (0.0, 0.0, BALL_RADIUS)
 # 放置预览点（mocap body，平时不可见）：football_player 藏在 z=-100，会把模型的
 # 包围盒撑到 107m（stat.extent）。放到地面下方 1m 即可（球半径 0.05，视觉上被
-# 草坪遮住），包围盒回到场地量级；它带来的深度相机 frustum 变化由下面的
-# VIS_MAP_* 显式对齐回 football_player 的标定。
+# 草坪遮住），包围盒回到场地量级；它带来的深度相机 frustum 变化由
+# visual_map_for_extent() 按 --robocup-extent 显式对齐回 football_player 的标定。
 PREVIEW_HIDDEN_Z = -1.0
 
 # 足球外观：FIFA TRIONDA Ball World Cup 2026（CC-BY-4.0，见资产目录 license.txt）。
@@ -133,9 +133,17 @@ TEAM_TORSO_MESH = "torso_link"
 FOOTBALL_EXTENT = 107.112
 FOOTBALL_ZNEAR = 0.01
 FOOTBALL_ZFAR = 50.0
+# 旧 14x9 模型的 stat.extent。Large 22x14 场地用 --robocup-extent 传新值；
+# 默认值保持不变，保证旧 Z01_std_robocup.xml 的 --check 仍逐字节一致。
 ROBOCUP_EXTENT = 23.000
-VIS_MAP_ZNEAR = FOOTBALL_ZNEAR * FOOTBALL_EXTENT / ROBOCUP_EXTENT   # ≈0.046569
-VIS_MAP_ZFAR = FOOTBALL_ZFAR * FOOTBALL_EXTENT / ROBOCUP_EXTENT     # ≈232.847
+
+
+def visual_map_for_extent(extent):
+  """按模型包围盒 extent 反算 vis.map 乘子，使实际 near/far 与 football_player 一致。"""
+  if extent <= 0:
+    raise ValueError("robocup-extent 必须 > 0")
+  return (FOOTBALL_ZNEAR * FOOTBALL_EXTENT / extent,
+          FOOTBALL_ZFAR * FOOTBALL_EXTENT / extent)
 
 
 def prefix_names(elem, prefix):
@@ -330,10 +338,11 @@ def build_robot_model(parts, index, spawn):
   return ET.ElementTree(root)
 
 
-def build_main(parts, field_path, robot_count, njmax, nconmax):
+def build_main(parts, field_path, robot_count, njmax, nconmax, visual_map):
   """生成主 XML：只留全局设置 + 6 台机器人的 <include> + 共享场地/光源/足球。
 
   机器人本体在 robots/robot_0X.xml（生成物），主文件不再包含 6 段重复描述。
+  visual_map=(znear, zfar) 按当前模型包围盒反算，保持深度相机 near/far 不变。
   """
   root = ET.Element("mujoco", {"model": "Z01_std_robocup"})
   root.append(ET.Comment(
@@ -351,10 +360,10 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
       "tolerance": SOLVER_TOLERANCE,
   })
   ET.SubElement(root, "size", {"njmax": str(njmax), "nconmax": str(nconmax)})
-  # 深度相机 frustum 与 football_player 对齐（见文件头 VIS_MAP_* 的说明）。
+  # 深度相机 frustum 与 football_player 对齐（见文件头 FOOTBALL_* / visual_map 说明）。
   visual = ET.SubElement(root, "visual")
-  ET.SubElement(visual, "map", {"znear": "%.6f" % VIS_MAP_ZNEAR,
-                                "zfar": "%.6f" % VIS_MAP_ZFAR})
+  ET.SubElement(visual, "map", {"znear": "%.6f" % visual_map[0],
+                                "zfar": "%.6f" % visual_map[1]})
 
   default_clone = ET.fromstring(ET.tostring(parts["default"], encoding="unicode"))
   root.append(default_clone)
@@ -409,10 +418,10 @@ def build_main(parts, field_path, robot_count, njmax, nconmax):
   return ET.ElementTree(root)
 
 
-def build(template_path, field_path, robot_count, njmax, nconmax, spawns):
+def build(template_path, field_path, robot_count, njmax, nconmax, spawns, visual_map):
   """返回 (主模型 tree, {片段路径: tree})。"""
   parts = _extract_template_parts(template_path)
-  main_tree = build_main(parts, field_path, robot_count, njmax, nconmax)
+  main_tree = build_main(parts, field_path, robot_count, njmax, nconmax, visual_map)
   output_dir = os.path.dirname(DEFAULT_OUTPUT)
   fragments = {}
   for index in range(robot_count):
@@ -552,7 +561,7 @@ def check(output_path):
         % (near, far, target_near, target_far))
   if abs(near - target_near) > 0.02 * target_near or abs(far - target_far) > 0.02 * target_far:
     print("   [FAIL] 深度相机 frustum 与目标偏差过大：模型包围盒（stat.extent=%.3f）变了？"
-          "请按比例更新 VIS_MAP_ZNEAR/ZFAR" % model.stat.extent)
+          "请用 --robocup-extent 传入新的 stat.extent 重新生成" % model.stat.extent)
     return 1
   if model.nq != qpos:
     print("   [FAIL] 自查 nq=%d 与模型 nq=%d 不一致" % (qpos, model.nq))
@@ -570,15 +579,21 @@ def main():
   parser.add_argument("--njmax", type=int, default=4000,
                       help="约束 Jacobian 行数上限（6 台人形接触/约束规模远大于单机）")
   parser.add_argument("--nconmax", type=int, default=2000, help="接触点上限")
+  parser.add_argument("--robocup-extent", type=float, default=ROBOCUP_EXTENT,
+                      help="当前模型的 MuJoCo stat.extent（用于反算 vis.map，默认旧 14x9 场的 23.0）")
   parser.add_argument("--check", action="store_true", help="只校验既有产物，不重新生成")
   args = parser.parse_args()
 
   if args.count != len(DEFAULT_SPAWNS):
     raise SystemExit("机器人数量只支持 %d（站位表写死）" % len(DEFAULT_SPAWNS))
 
+  visual_map = visual_map_for_extent(args.robocup_extent)
+  print("vis.map: znear=%.6f zfar=%.6f (stat.extent=%.3f)"
+        % (visual_map[0], visual_map[1], args.robocup_extent))
+
   if not args.check:
     main_tree, fragments = build(args.template, args.field, args.count, args.njmax, args.nconmax,
-                                 DEFAULT_SPAWNS)
+                                 DEFAULT_SPAWNS, visual_map)
     write_xml(main_tree, args.output)
     print("已生成 %s" % os.path.relpath(args.output, os.getcwd()))
     for path, tree in sorted(fragments.items()):

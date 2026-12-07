@@ -13,6 +13,7 @@
 #include <geometry_msgs/msg/vector3.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/empty.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
 #include "mj_sim/MujocoSimBase.h"
@@ -35,7 +36,7 @@ namespace sim_z01_std_robocup {
 // 话题/服务接口（详见包 README）：
 //   /robot_0X/{control/hardware_commands, driver/joint_states, driver/status,
 //              imu/nav_all, camera/*}
-//   /sim/{ball_pose, ball_twist, goal_team_a, goal_team_b,
+//   /sim/{ball_pose, ball_twist, ball_contact, goal_team_a, goal_team_b,
 //         set_ball_pose, set_ball_twist, ball_preview}
 //   /reload_robot_01..06, /reload_all_robot（完整重载到初始状态）
 //   /reset_robot_01..06, /reset_all_robot（只挪基座，关节状态不变）
@@ -75,6 +76,9 @@ class SimZ01StdRobocup : public MujocoSimBase {
 
   // ---- 发布 ----
   void PublishTick(const mjData* d, std::int64_t time_us, bool time_reset);
+  // 每个物理步检查 d->contact，球 geom 与机器人 geom 接触时发布 /sim/ball_contact。
+  // 事件是 JSON（std_msgs/String），详见包 README 的 schema。
+  void PublishBallContacts(const mjModel* m, const mjData* d);
   void PublishGoals();
   void CheckCapacity(const mjData* d);
 
@@ -103,6 +107,7 @@ class SimZ01StdRobocup : public MujocoSimBase {
   std::unique_ptr<SimRosExecutor> executor_;
   rclcpp::Publisher<geometry_msgs::msg::Point>::SharedPtr ball_pose_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr ball_twist_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ball_contact_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Point>::SharedPtr goal_team_a_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Point>::SharedPtr goal_team_b_pub_;
   rclcpp::Subscription<geometry_msgs::msg::Point>::SharedPtr set_ball_pose_sub_;
@@ -117,6 +122,10 @@ class SimZ01StdRobocup : public MujocoSimBase {
 
   // ---- 场景对象索引 ----
   int ball_body_id_{-1};
+  int ball_geom_id_{-1};
+  // geom id -> robot index（0..5），-1 = 非机器人 geom（地面/球门/球等）。
+  // LookupSceneObjects 按机器人 body 名前缀 "robot_0X_" 建立，供接触检测 O(1) 查表。
+  std::vector<int> geom_robot_index_;
   int ball_qpos_adr_{-1};
   int ball_dof_adr_{-1};
   int ball_preview_mocap_id_{-1};
@@ -131,26 +140,34 @@ class SimZ01StdRobocup : public MujocoSimBase {
   std::array<bool, RobotModelSpec::kRobotCount> active_mask_{{true, true, true, true, true, true}};
   double base_z_{1.0};
   double ball_spawn_[3] = {0.0, 0.0, 0.11};
-  double camera_distance_{16.0};
+  double camera_distance_{24.0};
   double camera_azimuth_{90.0};
   double camera_elevation_{-35.0};
+  // 自由俯瞰相机的固定瞄准点（世界系）。track_robot_index=0 时生效。
+  double camera_lookat_x_{0.0};
+  double camera_lookat_y_{0.0};
   double camera_lookat_z_{0.5};
   double sideline_margin_{0.7};
-  double team_a_x_range_[2] = {0.5, 6.5};
-  double team_b_x_range_[2] = {-6.5, -0.5};
+  double team_a_x_range_[2] = {0.5, 10.5};
+  double team_b_x_range_[2] = {-10.5, -0.5};
   double min_teammate_distance_{1.0};
   int spawn_max_attempts_{50};
   int track_robot_index_{0};
   std::int64_t depthcam_wait_us_{0};
   std::int64_t state_publish_period_us_{5000};
-  // 场地半宽/半高（与 soccer_field.xml 一致）：边线 y=±4.5。
-  static constexpr double kSidelineY = 4.5;
+  // 场地半宽（与 Large 场地 soccer_field_large.xml 一致）：边线 y=±7.0。
+  static constexpr double kSidelineY = 7.0;
 
   // ---- 运行时状态 ----
   bool interface_ready_{false};
   std::int64_t next_ball_pub_time_us_{0};
   std::int64_t next_capacity_check_us_{0};
   std::mt19937 rng_;
+  // /sim/ball_contact：每台机器人的续报节拍（仿真时间 us）。
+  std::array<std::int64_t, RobotModelSpec::kRobotCount> next_ball_contact_pub_us_{};
+  // ApplyPendingRequests 摆球后 mj_forward 也会走 ComputeControl；此时抑制接触事件，
+  // 避免“把球瞬间放到机器人身上”被记成一次真实触球。
+  bool suppress_ball_contacts_{false};
 
   // ROS -> 物理线程的请求（只有原子量，物理线程在 ExchangeMessages 里消费）。
   std::atomic<std::uint32_t> reload_robot_mask_{0};

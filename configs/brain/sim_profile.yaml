@@ -11,10 +11,17 @@ brain_node:
       # 关闭 brain 内的全局话题版本，避免六机互相覆盖。
       kick_targets_enable: false
       ball_fwd_enable: false
+      # Large 场地门线/有效范围（kick_targets 在仿真里虽关闭，仍随场地同步）。
+      goal_line_x: 11.0
+      kick_targets_field_bound_x: 12.0
+      kick_targets_field_bound_y: 8.0
     comm:
       multi_instance: true
     game:
       number_of_players: 3
+      # 仿真默认场地：RCAP Large 22x14m（brain FD_RCAP_LARGE；与 sim_z01_std_robocup_large.xml 一致）。
+      # 实机不带本 profile，使用 config.yaml 的 rcap_large（现场可用 config_local.yaml 覆盖）。
+      field_type: "rcap_large"
     RLVisionKick:
       enableAutoVisualKick: true
       autoVisualKickEnableDistMin: 0.4

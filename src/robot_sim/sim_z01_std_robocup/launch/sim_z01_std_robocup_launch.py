@@ -43,7 +43,7 @@ def generate_launch_description():
             {
                 'xml_path': PathJoinSubstitution([
                     FindPackageShare('mj_sim'),
-                    'description/Z01_std_robocup/xml/Z01_std_robocup.xml'
+                    'description/Z01_std_robocup/xml/Z01_std_robocup_large.xml'
                 ]),
                 'record_folder': logs_dir
             }

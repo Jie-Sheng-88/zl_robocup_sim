@@ -1,0 +1,1023 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mujoco model="Z01_std_robocup">
+  <!-- 由 robot_assets/utils/gen_robocup_multi_xml.py 生成，请勿手改；6 台机器人本体在 robots/robot_0X.xml（同样是生成物），唯一真源是 Z01_std_parallel_ankle/xml/Z01_std_parallel_ankle.xml-->
+  <compiler angle="radian" meshdir="../../Z01_std_football_player/meshes/" />
+  <option timestep="0.0025" iterations="50" ls_iterations="25" tolerance="1e-7" />
+  <size njmax="4000" nconmax="2000" />
+  <visual>
+    <map znear="0.029654" zfar="148.268320" />
+  </visual>
+  <default>
+    <joint damping="0.05" frictionloss="0.1" />
+  </default>
+  <asset>
+    <mesh name="torso_link" file="torso_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_shoulder_pitch_link" file="left_shoulder_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_shoulder_roll_link" file="left_shoulder_roll_link.STL" scale="0.001 0.001 0.001" />
+    <mesh name="left_shoulder_yaw_link" file="left_shoulder_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_elbow_link" file="left_elbow_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_wrist_yaw_link" file="left_wrist_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_wrist_pitch_link" file="left_wrist_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_wrist_roll_link" file="left_wrist_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_openhand" file="left_openhand.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_shoulder_pitch_link" file="right_shoulder_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_shoulder_roll_link" file="right_shoulder_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_shoulder_yaw_link" file="right_shoulder_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_elbow_link" file="right_elbow_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_wrist_yaw_link" file="right_wrist_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_wrist_pitch_link" file="right_wrist_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_wrist_roll_link" file="right_wrist_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_openhand" file="right_openhand.stl" scale="0.001 0.001 0.001" />
+    <mesh name="waist_yaw_link" file="waist_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_hip_pitch_link" file="left_hip_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_hip_roll_link" file="left_hip_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_hip_yaw_link" file="left_hip_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_knee_link" file="left_knee_link.STL" scale="0.001 0.001 0.001" />
+    <mesh name="left_ankle_pitch_link" file="left_ankle_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="left_ankle_roll_link" file="left_ankle_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_hip_pitch_link" file="right_hip_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_hip_roll_link" file="right_hip_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_hip_yaw_link" file="right_hip_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_knee_link" file="right_knee_link.STL" scale="0.001 0.001 0.001" />
+    <mesh name="right_ankle_pitch_link" file="right_ankle_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="right_ankle_roll_link" file="right_ankle_roll_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="head_yaw_link" file="head_yaw_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="head_pitch_link" file="head_pitch_link.stl" scale="0.001 0.001 0.001" />
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="512" />
+    <texture name="texplane" type="2d" builtin="checker" width="512" height="512" rgb1="0.2 0.3 0.4" rgb2="0.1 0.15 0.2" mark="cross" markrgb="0.8 0.8 0.8" />
+    <material name="matplane" texture="texplane" reflectance="0.3" texrepeat="1 1" texuniform="true" />
+    <include file="../../Z01_std_football_player/xml/scene/soccer_field_assets.xml" />
+    <texture name="trionda_ball_tex" type="2d" file="fifa_trionda_ball_world_cup_2026/textures/basic_fx_baseColor.png" />
+    <material name="trionda_ball_mat" texture="trionda_ball_tex" specular="0.5" shininess="0.7" reflectance="0.1" />
+    <mesh name="trionda_ball_mesh" file="../../Z01_std_robocup/xml/fifa_trionda_ball_world_cup_2026/ball.obj" />
+    <material name="team_blue_mat" rgba="0.10 0.30 0.85 1" />
+    <material name="team_red_mat" rgba="0.85 0.12 0.10 1" />
+  </asset>
+  <include file="robots/robot_01.xml" />
+  <include file="robots/robot_02.xml" />
+  <include file="robots/robot_03.xml" />
+  <include file="robots/robot_04.xml" />
+  <include file="robots/robot_05.xml" />
+  <include file="robots/robot_06.xml" />
+  <worldbody>
+    <light directional="true" diffuse=".4 .4 .4" specular="0.1 0.1 0.1" pos="0 0 5.0" dir="0 0 -1" castshadow="false" />
+    <light directional="true" diffuse=".6 .6 .6" specular="0.2 0.2 0.2" pos="0 0 4" dir="0 0 -1" castshadow="false" />
+    <geom name="ground" type="plane" pos="0 0 0" size="0 0 1" material="matplane" condim="1" />
+    <geom name="field_ground" type="plane" pos="0 0 0.0005" size="13 9 0.5" material="field_mat_large" condim="1" friction="1.0 0.005 0.0001" />
+    <geom name="line_goal_self" type="box" pos="-11.0000 0.0000 0.002" size="0.0600 7.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="line_goal_oppo" type="box" pos="11.0000 0.0000 0.002" size="0.0600 7.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="line_touch_left" type="box" pos="0.0000 7.0000 0.002" size="11.0600 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="line_touch_right" type="box" pos="0.0000 -7.0000 0.002" size="11.0600 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="line_middle" type="box" pos="0.0000 0.0000 0.002" size="0.0600 7.0000 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="center_circle" type="mesh" mesh="center_circle_ring_large_mesh" pos="0 0 0.002" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="center_spot" type="cylinder" pos="0.0000 0.0000 0.002" size="0.075 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="pen_self_front" type="box" pos="-7.5000 0.0000 0.002" size="0.0600 3.5600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="pen_self_top" type="box" pos="-9.2500 3.5000 0.002" size="1.8100 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="pen_self_bottom" type="box" pos="-9.2500 -3.5000 0.002" size="1.8100 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="pen_oppo_front" type="box" pos="7.5000 0.0000 0.002" size="0.0600 3.5600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="pen_oppo_top" type="box" pos="9.2500 3.5000 0.002" size="1.8100 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="pen_oppo_bottom" type="box" pos="9.2500 -3.5000 0.002" size="1.8100 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="goal_area_self_front" type="box" pos="-10.0000 0.0000 0.002" size="0.0600 2.5600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="goal_area_self_top" type="box" pos="-10.5000 2.5000 0.002" size="0.5600 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="goal_area_self_bottom" type="box" pos="-10.5000 -2.5000 0.002" size="0.5600 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="goal_area_oppo_front" type="box" pos="10.0000 0.0000 0.002" size="0.0600 2.5600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="goal_area_oppo_top" type="box" pos="10.5000 2.5000 0.002" size="0.5600 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="goal_area_oppo_bottom" type="box" pos="10.5000 -2.5000 0.002" size="0.5600 0.0600 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="penalty_spot_self" type="cylinder" pos="-8.5000 0 0.002" size="0.075 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="penalty_spot_oppo" type="cylinder" pos="8.5000 0 0.002" size="0.075 0.001" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="corner_arc_tr" type="mesh" mesh="corner_arc_ring_mesh" pos="11.0000 7.0000 0.002" euler="0 0 3.14159265" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="corner_arc_tl" type="mesh" mesh="corner_arc_ring_mesh" pos="-11.0000 7.0000 0.002" euler="0 0 -1.57079633" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="corner_arc_bl" type="mesh" mesh="corner_arc_ring_mesh" pos="-11.0000 -7.0000 0.002" euler="0 0 0" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <geom name="corner_arc_br" type="mesh" mesh="corner_arc_ring_mesh" pos="11.0000 -7.0000 0.002" euler="0 0 1.57079633" material="line_mat" contype="0" conaffinity="0" group="2" />
+    <body name="goal_oppo_group" pos="11.0200 0 0" euler="0 0 3.1416">
+      <body name="goal_left_post" pos="0 1.30 0">
+        <geom type="capsule" fromto="0 0 0  0 0 1.80" size="0.025" material="goal_post_mat" />
+      </body>
+      <body name="goal_right_post" pos="0 -1.30 0">
+        <geom type="capsule" fromto="0 0 0  0 0 1.80" size="0.025" material="goal_post_mat" />
+      </body>
+      <body name="goal_crossbar" pos="0 0 1.80">
+        <geom type="capsule" fromto="0 -1.30 0  0 1.30 0" size="0.025" material="goal_post_mat" />
+      </body>
+      <body name="goal_net" pos="-0.75 0 0.90">
+        <geom name="goal_net_back" type="box" pos="-0.75 0 0" size="0.02 1.30 0.90" rgba="0.95 0.95 0.95 0.3" condim="3" />
+        <geom name="goal_net_top" type="box" pos="0 0 0.90" size="0.75 1.30 0.01" rgba="0.95 0.95 0.95 0.3" />
+        <geom name="goal_net_l" type="box" pos="0 -1.30 0" size="0.75 0.01 0.90" rgba="0.95 0.95 0.95 0.3" />
+        <geom name="goal_net_r" type="box" pos="0 1.30 0" size="0.75 0.01 0.90" rgba="0.95 0.95 0.95 0.3" />
+      </body>
+    </body>
+    <body name="goal_self_post_l" pos="-11.0200 1.30 0">
+      <geom type="capsule" fromto="0 0 0  0 0 1.80" size="0.025" material="goal_post_mat" />
+    </body>
+    <body name="goal_self_post_r" pos="-11.0200 -1.30 0">
+      <geom type="capsule" fromto="0 0 0  0 0 1.80" size="0.025" material="goal_post_mat" />
+    </body>
+    <body name="goal_self_crossbar" pos="-11.0200 0 1.80">
+      <geom type="capsule" fromto="0 -1.30 0  0 1.30 0" size="0.025" material="goal_post_mat" />
+    </body>
+    <body name="goal_self_net" pos="-11.0200 0 0.90">
+      <geom type="box" pos="-1.50 0 0" size="0.02 1.30 0.90" rgba="0.95 0.95 0.95 0.3" condim="3" />
+      <geom type="box" pos="-0.75 0 0.90" size="0.75 1.30 0.01" rgba="0.95 0.95 0.95 0.3" />
+      <geom type="box" pos="-0.75 -1.30 0" size="0.75 0.01 0.90" rgba="0.95 0.95 0.95 0.3" />
+      <geom type="box" pos="-0.75 1.30 0" size="0.75 0.01 0.90" rgba="0.95 0.95 0.95 0.3" />
+    </body>
+    <body name="soccer_ball" pos="0.0000 0.0000 0.1100">
+      <freejoint name="ball_free_joint" />
+      <geom name="ball_geom" type="sphere" size="0.11" mass="0.4" material="ball_material" condim="6" friction="0.8 0.005 0.004" solref="0.02 1" solimp="0.9 0.95 0.001 0.5 2" priority="1" group="3" />
+      <geom name="ball_visual" type="mesh" mesh="trionda_ball_mesh" material="trionda_ball_mat" contype="0" conaffinity="0" density="0" />
+    </body>
+    <body name="ball_preview" mocap="true" pos="0.0000 0.0000 -1.0000">
+      <geom name="ball_preview_geom" type="sphere" size="0.05" rgba="1.0 0.85 0.0 0.8" contype="0" conaffinity="0" />
+    </body>
+  </worldbody>
+  <contact>
+    <exclude body1="robot_01_torso_link" body2="robot_01_left_shoulder_pitch_link" />
+    <exclude body1="robot_01_left_shoulder_pitch_link" body2="robot_01_left_shoulder_roll_link" />
+    <exclude body1="robot_01_left_shoulder_roll_link" body2="robot_01_left_shoulder_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_yaw_link" body2="robot_01_left_elbow_link" />
+    <exclude body1="robot_01_left_elbow_link" body2="robot_01_left_wrist_yaw_link" />
+    <exclude body1="robot_01_left_wrist_yaw_link" body2="robot_01_left_wrist_pitch_link" />
+    <exclude body1="robot_01_left_wrist_pitch_link" body2="robot_01_left_wrist_roll_link" />
+    <exclude body1="robot_01_torso_link" body2="robot_01_right_shoulder_pitch_link" />
+    <exclude body1="robot_01_right_shoulder_pitch_link" body2="robot_01_right_shoulder_roll_link" />
+    <exclude body1="robot_01_right_shoulder_roll_link" body2="robot_01_right_shoulder_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_yaw_link" body2="robot_01_right_elbow_link" />
+    <exclude body1="robot_01_right_elbow_link" body2="robot_01_right_wrist_yaw_link" />
+    <exclude body1="robot_01_right_wrist_yaw_link" body2="robot_01_right_wrist_pitch_link" />
+    <exclude body1="robot_01_right_wrist_pitch_link" body2="robot_01_right_wrist_roll_link" />
+    <exclude body1="robot_01_torso_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_waist_yaw_link" body2="robot_01_left_hip_pitch_link" />
+    <exclude body1="robot_01_left_hip_pitch_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_left_hip_roll_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_left_hip_yaw_link" body2="robot_01_left_knee_link" />
+    <exclude body1="robot_01_left_knee_link" body2="robot_01_left_ankle_1_link" />
+    <exclude body1="robot_01_left_knee_link" body2="robot_01_left_ankle_2_link" />
+    <exclude body1="robot_01_left_knee_link" body2="robot_01_left_ankle_pitch_link" />
+    <exclude body1="robot_01_left_ankle_pitch_link" body2="robot_01_left_ankle_roll_link" />
+    <exclude body1="robot_01_waist_yaw_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_right_hip_pitch_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_right_hip_roll_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_right_hip_yaw_link" body2="robot_01_right_knee_link" />
+    <exclude body1="robot_01_right_knee_link" body2="robot_01_right_ankle_1_link" />
+    <exclude body1="robot_01_right_knee_link" body2="robot_01_right_ankle_2_link" />
+    <exclude body1="robot_01_right_knee_link" body2="robot_01_right_ankle_pitch_link" />
+    <exclude body1="robot_01_right_ankle_pitch_link" body2="robot_01_right_ankle_roll_link" />
+    <exclude body1="robot_01_torso_link" body2="robot_01_head_yaw_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_head_pitch_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_left_hip_pitch_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_left_shoulder_pitch_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_left_shoulder_roll_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_left_shoulder_yaw_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_right_shoulder_pitch_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_right_shoulder_roll_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_right_shoulder_yaw_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_head_pitch_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_left_hip_pitch_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_left_shoulder_pitch_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_left_shoulder_roll_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_left_shoulder_yaw_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_right_shoulder_pitch_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_right_shoulder_roll_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_right_shoulder_yaw_link" />
+    <exclude body1="robot_01_head_yaw_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_left_ankle_1_link" body2="robot_01_left_ankle_2_link" />
+    <exclude body1="robot_01_left_ankle_1_link" body2="robot_01_left_ankle_pitch_link" />
+    <exclude body1="robot_01_left_ankle_1_link" body2="robot_01_left_ankle_roll_link" />
+    <exclude body1="robot_01_left_ankle_1_link" body2="robot_01_left_hip_pitch_link" />
+    <exclude body1="robot_01_left_ankle_1_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_left_ankle_1_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_left_ankle_2_link" body2="robot_01_left_ankle_pitch_link" />
+    <exclude body1="robot_01_left_ankle_2_link" body2="robot_01_left_ankle_roll_link" />
+    <exclude body1="robot_01_left_ankle_2_link" body2="robot_01_left_hip_pitch_link" />
+    <exclude body1="robot_01_left_ankle_2_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_left_ankle_2_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_left_ankle_pitch_link" body2="robot_01_left_hip_pitch_link" />
+    <exclude body1="robot_01_left_ankle_pitch_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_left_ankle_pitch_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_left_ankle_roll_link" body2="robot_01_left_hip_roll_link" />
+    <exclude body1="robot_01_left_ankle_roll_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_left_ankle_roll_link" body2="robot_01_left_knee_link" />
+    <exclude body1="robot_01_left_elbow_link" body2="robot_01_left_shoulder_pitch_link" />
+    <exclude body1="robot_01_left_elbow_link" body2="robot_01_left_shoulder_roll_link" />
+    <exclude body1="robot_01_left_elbow_link" body2="robot_01_left_wrist_pitch_link" />
+    <exclude body1="robot_01_left_elbow_link" body2="robot_01_left_wrist_roll_link" />
+    <exclude body1="robot_01_left_hip_pitch_link" body2="robot_01_left_hip_yaw_link" />
+    <exclude body1="robot_01_left_hip_pitch_link" body2="robot_01_left_knee_link" />
+    <exclude body1="robot_01_left_hip_pitch_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_left_hip_pitch_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_left_hip_roll_link" body2="robot_01_left_knee_link" />
+    <exclude body1="robot_01_left_hip_roll_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_left_hip_roll_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_left_hip_yaw_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_left_hip_yaw_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_pitch_link" body2="robot_01_left_shoulder_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_pitch_link" body2="robot_01_left_wrist_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_pitch_link" body2="robot_01_right_shoulder_pitch_link" />
+    <exclude body1="robot_01_left_shoulder_pitch_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_roll_link" body2="robot_01_left_wrist_pitch_link" />
+    <exclude body1="robot_01_left_shoulder_roll_link" body2="robot_01_left_wrist_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_roll_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_left_shoulder_roll_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_yaw_link" body2="robot_01_left_wrist_pitch_link" />
+    <exclude body1="robot_01_left_shoulder_yaw_link" body2="robot_01_left_wrist_roll_link" />
+    <exclude body1="robot_01_left_shoulder_yaw_link" body2="robot_01_left_wrist_yaw_link" />
+    <exclude body1="robot_01_left_shoulder_yaw_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_left_shoulder_yaw_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_left_wrist_roll_link" body2="robot_01_left_wrist_yaw_link" />
+    <exclude body1="robot_01_right_ankle_1_link" body2="robot_01_right_ankle_2_link" />
+    <exclude body1="robot_01_right_ankle_1_link" body2="robot_01_right_ankle_pitch_link" />
+    <exclude body1="robot_01_right_ankle_1_link" body2="robot_01_right_ankle_roll_link" />
+    <exclude body1="robot_01_right_ankle_1_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_right_ankle_1_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_right_ankle_1_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_right_ankle_2_link" body2="robot_01_right_ankle_pitch_link" />
+    <exclude body1="robot_01_right_ankle_2_link" body2="robot_01_right_ankle_roll_link" />
+    <exclude body1="robot_01_right_ankle_2_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_right_ankle_2_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_right_ankle_2_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_right_ankle_pitch_link" body2="robot_01_right_hip_pitch_link" />
+    <exclude body1="robot_01_right_ankle_pitch_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_right_ankle_pitch_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_right_ankle_roll_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_right_ankle_roll_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_right_ankle_roll_link" body2="robot_01_right_knee_link" />
+    <exclude body1="robot_01_right_elbow_link" body2="robot_01_right_shoulder_pitch_link" />
+    <exclude body1="robot_01_right_elbow_link" body2="robot_01_right_shoulder_roll_link" />
+    <exclude body1="robot_01_right_elbow_link" body2="robot_01_right_wrist_pitch_link" />
+    <exclude body1="robot_01_right_elbow_link" body2="robot_01_right_wrist_roll_link" />
+    <exclude body1="robot_01_right_hip_pitch_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_01_right_hip_pitch_link" body2="robot_01_right_knee_link" />
+    <exclude body1="robot_01_right_hip_pitch_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_right_hip_roll_link" body2="robot_01_right_knee_link" />
+    <exclude body1="robot_01_right_hip_roll_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_right_hip_roll_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_right_hip_yaw_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_right_hip_yaw_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_pitch_link" body2="robot_01_right_shoulder_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_pitch_link" body2="robot_01_right_wrist_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_pitch_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_roll_link" body2="robot_01_right_wrist_pitch_link" />
+    <exclude body1="robot_01_right_shoulder_roll_link" body2="robot_01_right_wrist_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_roll_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_right_shoulder_roll_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_yaw_link" body2="robot_01_right_wrist_pitch_link" />
+    <exclude body1="robot_01_right_shoulder_yaw_link" body2="robot_01_right_wrist_roll_link" />
+    <exclude body1="robot_01_right_shoulder_yaw_link" body2="robot_01_right_wrist_yaw_link" />
+    <exclude body1="robot_01_right_shoulder_yaw_link" body2="robot_01_torso_link" />
+    <exclude body1="robot_01_right_shoulder_yaw_link" body2="robot_01_waist_yaw_link" />
+    <exclude body1="robot_01_right_wrist_roll_link" body2="robot_01_right_wrist_yaw_link" />
+    <exclude body1="robot_01_left_hip_roll_link" body2="robot_01_right_hip_roll_link" />
+    <exclude body1="robot_01_left_hip_yaw_link" body2="robot_01_right_hip_yaw_link" />
+    <exclude body1="robot_02_torso_link" body2="robot_02_left_shoulder_pitch_link" />
+    <exclude body1="robot_02_left_shoulder_pitch_link" body2="robot_02_left_shoulder_roll_link" />
+    <exclude body1="robot_02_left_shoulder_roll_link" body2="robot_02_left_shoulder_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_yaw_link" body2="robot_02_left_elbow_link" />
+    <exclude body1="robot_02_left_elbow_link" body2="robot_02_left_wrist_yaw_link" />
+    <exclude body1="robot_02_left_wrist_yaw_link" body2="robot_02_left_wrist_pitch_link" />
+    <exclude body1="robot_02_left_wrist_pitch_link" body2="robot_02_left_wrist_roll_link" />
+    <exclude body1="robot_02_torso_link" body2="robot_02_right_shoulder_pitch_link" />
+    <exclude body1="robot_02_right_shoulder_pitch_link" body2="robot_02_right_shoulder_roll_link" />
+    <exclude body1="robot_02_right_shoulder_roll_link" body2="robot_02_right_shoulder_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_yaw_link" body2="robot_02_right_elbow_link" />
+    <exclude body1="robot_02_right_elbow_link" body2="robot_02_right_wrist_yaw_link" />
+    <exclude body1="robot_02_right_wrist_yaw_link" body2="robot_02_right_wrist_pitch_link" />
+    <exclude body1="robot_02_right_wrist_pitch_link" body2="robot_02_right_wrist_roll_link" />
+    <exclude body1="robot_02_torso_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_waist_yaw_link" body2="robot_02_left_hip_pitch_link" />
+    <exclude body1="robot_02_left_hip_pitch_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_left_hip_roll_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_left_hip_yaw_link" body2="robot_02_left_knee_link" />
+    <exclude body1="robot_02_left_knee_link" body2="robot_02_left_ankle_1_link" />
+    <exclude body1="robot_02_left_knee_link" body2="robot_02_left_ankle_2_link" />
+    <exclude body1="robot_02_left_knee_link" body2="robot_02_left_ankle_pitch_link" />
+    <exclude body1="robot_02_left_ankle_pitch_link" body2="robot_02_left_ankle_roll_link" />
+    <exclude body1="robot_02_waist_yaw_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_right_hip_pitch_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_right_hip_roll_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_right_hip_yaw_link" body2="robot_02_right_knee_link" />
+    <exclude body1="robot_02_right_knee_link" body2="robot_02_right_ankle_1_link" />
+    <exclude body1="robot_02_right_knee_link" body2="robot_02_right_ankle_2_link" />
+    <exclude body1="robot_02_right_knee_link" body2="robot_02_right_ankle_pitch_link" />
+    <exclude body1="robot_02_right_ankle_pitch_link" body2="robot_02_right_ankle_roll_link" />
+    <exclude body1="robot_02_torso_link" body2="robot_02_head_yaw_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_head_pitch_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_left_hip_pitch_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_left_shoulder_pitch_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_left_shoulder_roll_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_left_shoulder_yaw_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_right_shoulder_pitch_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_right_shoulder_roll_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_right_shoulder_yaw_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_head_pitch_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_left_hip_pitch_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_left_shoulder_pitch_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_left_shoulder_roll_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_left_shoulder_yaw_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_right_shoulder_pitch_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_right_shoulder_roll_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_right_shoulder_yaw_link" />
+    <exclude body1="robot_02_head_yaw_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_left_ankle_1_link" body2="robot_02_left_ankle_2_link" />
+    <exclude body1="robot_02_left_ankle_1_link" body2="robot_02_left_ankle_pitch_link" />
+    <exclude body1="robot_02_left_ankle_1_link" body2="robot_02_left_ankle_roll_link" />
+    <exclude body1="robot_02_left_ankle_1_link" body2="robot_02_left_hip_pitch_link" />
+    <exclude body1="robot_02_left_ankle_1_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_left_ankle_1_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_left_ankle_2_link" body2="robot_02_left_ankle_pitch_link" />
+    <exclude body1="robot_02_left_ankle_2_link" body2="robot_02_left_ankle_roll_link" />
+    <exclude body1="robot_02_left_ankle_2_link" body2="robot_02_left_hip_pitch_link" />
+    <exclude body1="robot_02_left_ankle_2_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_left_ankle_2_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_left_ankle_pitch_link" body2="robot_02_left_hip_pitch_link" />
+    <exclude body1="robot_02_left_ankle_pitch_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_left_ankle_pitch_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_left_ankle_roll_link" body2="robot_02_left_hip_roll_link" />
+    <exclude body1="robot_02_left_ankle_roll_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_left_ankle_roll_link" body2="robot_02_left_knee_link" />
+    <exclude body1="robot_02_left_elbow_link" body2="robot_02_left_shoulder_pitch_link" />
+    <exclude body1="robot_02_left_elbow_link" body2="robot_02_left_shoulder_roll_link" />
+    <exclude body1="robot_02_left_elbow_link" body2="robot_02_left_wrist_pitch_link" />
+    <exclude body1="robot_02_left_elbow_link" body2="robot_02_left_wrist_roll_link" />
+    <exclude body1="robot_02_left_hip_pitch_link" body2="robot_02_left_hip_yaw_link" />
+    <exclude body1="robot_02_left_hip_pitch_link" body2="robot_02_left_knee_link" />
+    <exclude body1="robot_02_left_hip_pitch_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_left_hip_pitch_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_left_hip_roll_link" body2="robot_02_left_knee_link" />
+    <exclude body1="robot_02_left_hip_roll_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_left_hip_roll_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_left_hip_yaw_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_left_hip_yaw_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_pitch_link" body2="robot_02_left_shoulder_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_pitch_link" body2="robot_02_left_wrist_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_pitch_link" body2="robot_02_right_shoulder_pitch_link" />
+    <exclude body1="robot_02_left_shoulder_pitch_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_roll_link" body2="robot_02_left_wrist_pitch_link" />
+    <exclude body1="robot_02_left_shoulder_roll_link" body2="robot_02_left_wrist_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_roll_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_left_shoulder_roll_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_yaw_link" body2="robot_02_left_wrist_pitch_link" />
+    <exclude body1="robot_02_left_shoulder_yaw_link" body2="robot_02_left_wrist_roll_link" />
+    <exclude body1="robot_02_left_shoulder_yaw_link" body2="robot_02_left_wrist_yaw_link" />
+    <exclude body1="robot_02_left_shoulder_yaw_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_left_shoulder_yaw_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_left_wrist_roll_link" body2="robot_02_left_wrist_yaw_link" />
+    <exclude body1="robot_02_right_ankle_1_link" body2="robot_02_right_ankle_2_link" />
+    <exclude body1="robot_02_right_ankle_1_link" body2="robot_02_right_ankle_pitch_link" />
+    <exclude body1="robot_02_right_ankle_1_link" body2="robot_02_right_ankle_roll_link" />
+    <exclude body1="robot_02_right_ankle_1_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_right_ankle_1_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_right_ankle_1_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_right_ankle_2_link" body2="robot_02_right_ankle_pitch_link" />
+    <exclude body1="robot_02_right_ankle_2_link" body2="robot_02_right_ankle_roll_link" />
+    <exclude body1="robot_02_right_ankle_2_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_right_ankle_2_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_right_ankle_2_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_right_ankle_pitch_link" body2="robot_02_right_hip_pitch_link" />
+    <exclude body1="robot_02_right_ankle_pitch_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_right_ankle_pitch_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_right_ankle_roll_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_right_ankle_roll_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_right_ankle_roll_link" body2="robot_02_right_knee_link" />
+    <exclude body1="robot_02_right_elbow_link" body2="robot_02_right_shoulder_pitch_link" />
+    <exclude body1="robot_02_right_elbow_link" body2="robot_02_right_shoulder_roll_link" />
+    <exclude body1="robot_02_right_elbow_link" body2="robot_02_right_wrist_pitch_link" />
+    <exclude body1="robot_02_right_elbow_link" body2="robot_02_right_wrist_roll_link" />
+    <exclude body1="robot_02_right_hip_pitch_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_02_right_hip_pitch_link" body2="robot_02_right_knee_link" />
+    <exclude body1="robot_02_right_hip_pitch_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_right_hip_roll_link" body2="robot_02_right_knee_link" />
+    <exclude body1="robot_02_right_hip_roll_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_right_hip_roll_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_right_hip_yaw_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_right_hip_yaw_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_pitch_link" body2="robot_02_right_shoulder_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_pitch_link" body2="robot_02_right_wrist_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_pitch_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_roll_link" body2="robot_02_right_wrist_pitch_link" />
+    <exclude body1="robot_02_right_shoulder_roll_link" body2="robot_02_right_wrist_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_roll_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_right_shoulder_roll_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_yaw_link" body2="robot_02_right_wrist_pitch_link" />
+    <exclude body1="robot_02_right_shoulder_yaw_link" body2="robot_02_right_wrist_roll_link" />
+    <exclude body1="robot_02_right_shoulder_yaw_link" body2="robot_02_right_wrist_yaw_link" />
+    <exclude body1="robot_02_right_shoulder_yaw_link" body2="robot_02_torso_link" />
+    <exclude body1="robot_02_right_shoulder_yaw_link" body2="robot_02_waist_yaw_link" />
+    <exclude body1="robot_02_right_wrist_roll_link" body2="robot_02_right_wrist_yaw_link" />
+    <exclude body1="robot_02_left_hip_roll_link" body2="robot_02_right_hip_roll_link" />
+    <exclude body1="robot_02_left_hip_yaw_link" body2="robot_02_right_hip_yaw_link" />
+    <exclude body1="robot_03_torso_link" body2="robot_03_left_shoulder_pitch_link" />
+    <exclude body1="robot_03_left_shoulder_pitch_link" body2="robot_03_left_shoulder_roll_link" />
+    <exclude body1="robot_03_left_shoulder_roll_link" body2="robot_03_left_shoulder_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_yaw_link" body2="robot_03_left_elbow_link" />
+    <exclude body1="robot_03_left_elbow_link" body2="robot_03_left_wrist_yaw_link" />
+    <exclude body1="robot_03_left_wrist_yaw_link" body2="robot_03_left_wrist_pitch_link" />
+    <exclude body1="robot_03_left_wrist_pitch_link" body2="robot_03_left_wrist_roll_link" />
+    <exclude body1="robot_03_torso_link" body2="robot_03_right_shoulder_pitch_link" />
+    <exclude body1="robot_03_right_shoulder_pitch_link" body2="robot_03_right_shoulder_roll_link" />
+    <exclude body1="robot_03_right_shoulder_roll_link" body2="robot_03_right_shoulder_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_yaw_link" body2="robot_03_right_elbow_link" />
+    <exclude body1="robot_03_right_elbow_link" body2="robot_03_right_wrist_yaw_link" />
+    <exclude body1="robot_03_right_wrist_yaw_link" body2="robot_03_right_wrist_pitch_link" />
+    <exclude body1="robot_03_right_wrist_pitch_link" body2="robot_03_right_wrist_roll_link" />
+    <exclude body1="robot_03_torso_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_waist_yaw_link" body2="robot_03_left_hip_pitch_link" />
+    <exclude body1="robot_03_left_hip_pitch_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_left_hip_roll_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_left_hip_yaw_link" body2="robot_03_left_knee_link" />
+    <exclude body1="robot_03_left_knee_link" body2="robot_03_left_ankle_1_link" />
+    <exclude body1="robot_03_left_knee_link" body2="robot_03_left_ankle_2_link" />
+    <exclude body1="robot_03_left_knee_link" body2="robot_03_left_ankle_pitch_link" />
+    <exclude body1="robot_03_left_ankle_pitch_link" body2="robot_03_left_ankle_roll_link" />
+    <exclude body1="robot_03_waist_yaw_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_right_hip_pitch_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_right_hip_roll_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_right_hip_yaw_link" body2="robot_03_right_knee_link" />
+    <exclude body1="robot_03_right_knee_link" body2="robot_03_right_ankle_1_link" />
+    <exclude body1="robot_03_right_knee_link" body2="robot_03_right_ankle_2_link" />
+    <exclude body1="robot_03_right_knee_link" body2="robot_03_right_ankle_pitch_link" />
+    <exclude body1="robot_03_right_ankle_pitch_link" body2="robot_03_right_ankle_roll_link" />
+    <exclude body1="robot_03_torso_link" body2="robot_03_head_yaw_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_head_pitch_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_left_hip_pitch_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_left_shoulder_pitch_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_left_shoulder_roll_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_left_shoulder_yaw_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_right_shoulder_pitch_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_right_shoulder_roll_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_right_shoulder_yaw_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_head_pitch_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_left_hip_pitch_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_left_shoulder_pitch_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_left_shoulder_roll_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_left_shoulder_yaw_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_right_shoulder_pitch_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_right_shoulder_roll_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_right_shoulder_yaw_link" />
+    <exclude body1="robot_03_head_yaw_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_left_ankle_1_link" body2="robot_03_left_ankle_2_link" />
+    <exclude body1="robot_03_left_ankle_1_link" body2="robot_03_left_ankle_pitch_link" />
+    <exclude body1="robot_03_left_ankle_1_link" body2="robot_03_left_ankle_roll_link" />
+    <exclude body1="robot_03_left_ankle_1_link" body2="robot_03_left_hip_pitch_link" />
+    <exclude body1="robot_03_left_ankle_1_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_left_ankle_1_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_left_ankle_2_link" body2="robot_03_left_ankle_pitch_link" />
+    <exclude body1="robot_03_left_ankle_2_link" body2="robot_03_left_ankle_roll_link" />
+    <exclude body1="robot_03_left_ankle_2_link" body2="robot_03_left_hip_pitch_link" />
+    <exclude body1="robot_03_left_ankle_2_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_left_ankle_2_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_left_ankle_pitch_link" body2="robot_03_left_hip_pitch_link" />
+    <exclude body1="robot_03_left_ankle_pitch_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_left_ankle_pitch_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_left_ankle_roll_link" body2="robot_03_left_hip_roll_link" />
+    <exclude body1="robot_03_left_ankle_roll_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_left_ankle_roll_link" body2="robot_03_left_knee_link" />
+    <exclude body1="robot_03_left_elbow_link" body2="robot_03_left_shoulder_pitch_link" />
+    <exclude body1="robot_03_left_elbow_link" body2="robot_03_left_shoulder_roll_link" />
+    <exclude body1="robot_03_left_elbow_link" body2="robot_03_left_wrist_pitch_link" />
+    <exclude body1="robot_03_left_elbow_link" body2="robot_03_left_wrist_roll_link" />
+    <exclude body1="robot_03_left_hip_pitch_link" body2="robot_03_left_hip_yaw_link" />
+    <exclude body1="robot_03_left_hip_pitch_link" body2="robot_03_left_knee_link" />
+    <exclude body1="robot_03_left_hip_pitch_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_left_hip_pitch_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_left_hip_roll_link" body2="robot_03_left_knee_link" />
+    <exclude body1="robot_03_left_hip_roll_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_left_hip_roll_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_left_hip_yaw_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_left_hip_yaw_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_pitch_link" body2="robot_03_left_shoulder_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_pitch_link" body2="robot_03_left_wrist_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_pitch_link" body2="robot_03_right_shoulder_pitch_link" />
+    <exclude body1="robot_03_left_shoulder_pitch_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_roll_link" body2="robot_03_left_wrist_pitch_link" />
+    <exclude body1="robot_03_left_shoulder_roll_link" body2="robot_03_left_wrist_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_roll_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_left_shoulder_roll_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_yaw_link" body2="robot_03_left_wrist_pitch_link" />
+    <exclude body1="robot_03_left_shoulder_yaw_link" body2="robot_03_left_wrist_roll_link" />
+    <exclude body1="robot_03_left_shoulder_yaw_link" body2="robot_03_left_wrist_yaw_link" />
+    <exclude body1="robot_03_left_shoulder_yaw_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_left_shoulder_yaw_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_left_wrist_roll_link" body2="robot_03_left_wrist_yaw_link" />
+    <exclude body1="robot_03_right_ankle_1_link" body2="robot_03_right_ankle_2_link" />
+    <exclude body1="robot_03_right_ankle_1_link" body2="robot_03_right_ankle_pitch_link" />
+    <exclude body1="robot_03_right_ankle_1_link" body2="robot_03_right_ankle_roll_link" />
+    <exclude body1="robot_03_right_ankle_1_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_right_ankle_1_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_right_ankle_1_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_right_ankle_2_link" body2="robot_03_right_ankle_pitch_link" />
+    <exclude body1="robot_03_right_ankle_2_link" body2="robot_03_right_ankle_roll_link" />
+    <exclude body1="robot_03_right_ankle_2_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_right_ankle_2_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_right_ankle_2_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_right_ankle_pitch_link" body2="robot_03_right_hip_pitch_link" />
+    <exclude body1="robot_03_right_ankle_pitch_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_right_ankle_pitch_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_right_ankle_roll_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_right_ankle_roll_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_right_ankle_roll_link" body2="robot_03_right_knee_link" />
+    <exclude body1="robot_03_right_elbow_link" body2="robot_03_right_shoulder_pitch_link" />
+    <exclude body1="robot_03_right_elbow_link" body2="robot_03_right_shoulder_roll_link" />
+    <exclude body1="robot_03_right_elbow_link" body2="robot_03_right_wrist_pitch_link" />
+    <exclude body1="robot_03_right_elbow_link" body2="robot_03_right_wrist_roll_link" />
+    <exclude body1="robot_03_right_hip_pitch_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_03_right_hip_pitch_link" body2="robot_03_right_knee_link" />
+    <exclude body1="robot_03_right_hip_pitch_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_right_hip_roll_link" body2="robot_03_right_knee_link" />
+    <exclude body1="robot_03_right_hip_roll_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_right_hip_roll_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_right_hip_yaw_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_right_hip_yaw_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_pitch_link" body2="robot_03_right_shoulder_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_pitch_link" body2="robot_03_right_wrist_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_pitch_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_roll_link" body2="robot_03_right_wrist_pitch_link" />
+    <exclude body1="robot_03_right_shoulder_roll_link" body2="robot_03_right_wrist_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_roll_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_right_shoulder_roll_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_yaw_link" body2="robot_03_right_wrist_pitch_link" />
+    <exclude body1="robot_03_right_shoulder_yaw_link" body2="robot_03_right_wrist_roll_link" />
+    <exclude body1="robot_03_right_shoulder_yaw_link" body2="robot_03_right_wrist_yaw_link" />
+    <exclude body1="robot_03_right_shoulder_yaw_link" body2="robot_03_torso_link" />
+    <exclude body1="robot_03_right_shoulder_yaw_link" body2="robot_03_waist_yaw_link" />
+    <exclude body1="robot_03_right_wrist_roll_link" body2="robot_03_right_wrist_yaw_link" />
+    <exclude body1="robot_03_left_hip_roll_link" body2="robot_03_right_hip_roll_link" />
+    <exclude body1="robot_03_left_hip_yaw_link" body2="robot_03_right_hip_yaw_link" />
+    <exclude body1="robot_04_torso_link" body2="robot_04_left_shoulder_pitch_link" />
+    <exclude body1="robot_04_left_shoulder_pitch_link" body2="robot_04_left_shoulder_roll_link" />
+    <exclude body1="robot_04_left_shoulder_roll_link" body2="robot_04_left_shoulder_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_yaw_link" body2="robot_04_left_elbow_link" />
+    <exclude body1="robot_04_left_elbow_link" body2="robot_04_left_wrist_yaw_link" />
+    <exclude body1="robot_04_left_wrist_yaw_link" body2="robot_04_left_wrist_pitch_link" />
+    <exclude body1="robot_04_left_wrist_pitch_link" body2="robot_04_left_wrist_roll_link" />
+    <exclude body1="robot_04_torso_link" body2="robot_04_right_shoulder_pitch_link" />
+    <exclude body1="robot_04_right_shoulder_pitch_link" body2="robot_04_right_shoulder_roll_link" />
+    <exclude body1="robot_04_right_shoulder_roll_link" body2="robot_04_right_shoulder_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_yaw_link" body2="robot_04_right_elbow_link" />
+    <exclude body1="robot_04_right_elbow_link" body2="robot_04_right_wrist_yaw_link" />
+    <exclude body1="robot_04_right_wrist_yaw_link" body2="robot_04_right_wrist_pitch_link" />
+    <exclude body1="robot_04_right_wrist_pitch_link" body2="robot_04_right_wrist_roll_link" />
+    <exclude body1="robot_04_torso_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_waist_yaw_link" body2="robot_04_left_hip_pitch_link" />
+    <exclude body1="robot_04_left_hip_pitch_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_left_hip_roll_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_left_hip_yaw_link" body2="robot_04_left_knee_link" />
+    <exclude body1="robot_04_left_knee_link" body2="robot_04_left_ankle_1_link" />
+    <exclude body1="robot_04_left_knee_link" body2="robot_04_left_ankle_2_link" />
+    <exclude body1="robot_04_left_knee_link" body2="robot_04_left_ankle_pitch_link" />
+    <exclude body1="robot_04_left_ankle_pitch_link" body2="robot_04_left_ankle_roll_link" />
+    <exclude body1="robot_04_waist_yaw_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_right_hip_pitch_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_right_hip_roll_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_right_hip_yaw_link" body2="robot_04_right_knee_link" />
+    <exclude body1="robot_04_right_knee_link" body2="robot_04_right_ankle_1_link" />
+    <exclude body1="robot_04_right_knee_link" body2="robot_04_right_ankle_2_link" />
+    <exclude body1="robot_04_right_knee_link" body2="robot_04_right_ankle_pitch_link" />
+    <exclude body1="robot_04_right_ankle_pitch_link" body2="robot_04_right_ankle_roll_link" />
+    <exclude body1="robot_04_torso_link" body2="robot_04_head_yaw_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_head_pitch_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_left_hip_pitch_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_left_shoulder_pitch_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_left_shoulder_roll_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_left_shoulder_yaw_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_right_shoulder_pitch_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_right_shoulder_roll_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_right_shoulder_yaw_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_head_pitch_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_left_hip_pitch_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_left_shoulder_pitch_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_left_shoulder_roll_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_left_shoulder_yaw_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_right_shoulder_pitch_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_right_shoulder_roll_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_right_shoulder_yaw_link" />
+    <exclude body1="robot_04_head_yaw_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_left_ankle_1_link" body2="robot_04_left_ankle_2_link" />
+    <exclude body1="robot_04_left_ankle_1_link" body2="robot_04_left_ankle_pitch_link" />
+    <exclude body1="robot_04_left_ankle_1_link" body2="robot_04_left_ankle_roll_link" />
+    <exclude body1="robot_04_left_ankle_1_link" body2="robot_04_left_hip_pitch_link" />
+    <exclude body1="robot_04_left_ankle_1_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_left_ankle_1_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_left_ankle_2_link" body2="robot_04_left_ankle_pitch_link" />
+    <exclude body1="robot_04_left_ankle_2_link" body2="robot_04_left_ankle_roll_link" />
+    <exclude body1="robot_04_left_ankle_2_link" body2="robot_04_left_hip_pitch_link" />
+    <exclude body1="robot_04_left_ankle_2_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_left_ankle_2_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_left_ankle_pitch_link" body2="robot_04_left_hip_pitch_link" />
+    <exclude body1="robot_04_left_ankle_pitch_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_left_ankle_pitch_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_left_ankle_roll_link" body2="robot_04_left_hip_roll_link" />
+    <exclude body1="robot_04_left_ankle_roll_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_left_ankle_roll_link" body2="robot_04_left_knee_link" />
+    <exclude body1="robot_04_left_elbow_link" body2="robot_04_left_shoulder_pitch_link" />
+    <exclude body1="robot_04_left_elbow_link" body2="robot_04_left_shoulder_roll_link" />
+    <exclude body1="robot_04_left_elbow_link" body2="robot_04_left_wrist_pitch_link" />
+    <exclude body1="robot_04_left_elbow_link" body2="robot_04_left_wrist_roll_link" />
+    <exclude body1="robot_04_left_hip_pitch_link" body2="robot_04_left_hip_yaw_link" />
+    <exclude body1="robot_04_left_hip_pitch_link" body2="robot_04_left_knee_link" />
+    <exclude body1="robot_04_left_hip_pitch_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_left_hip_pitch_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_left_hip_roll_link" body2="robot_04_left_knee_link" />
+    <exclude body1="robot_04_left_hip_roll_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_left_hip_roll_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_left_hip_yaw_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_left_hip_yaw_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_pitch_link" body2="robot_04_left_shoulder_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_pitch_link" body2="robot_04_left_wrist_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_pitch_link" body2="robot_04_right_shoulder_pitch_link" />
+    <exclude body1="robot_04_left_shoulder_pitch_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_roll_link" body2="robot_04_left_wrist_pitch_link" />
+    <exclude body1="robot_04_left_shoulder_roll_link" body2="robot_04_left_wrist_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_roll_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_left_shoulder_roll_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_yaw_link" body2="robot_04_left_wrist_pitch_link" />
+    <exclude body1="robot_04_left_shoulder_yaw_link" body2="robot_04_left_wrist_roll_link" />
+    <exclude body1="robot_04_left_shoulder_yaw_link" body2="robot_04_left_wrist_yaw_link" />
+    <exclude body1="robot_04_left_shoulder_yaw_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_left_shoulder_yaw_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_left_wrist_roll_link" body2="robot_04_left_wrist_yaw_link" />
+    <exclude body1="robot_04_right_ankle_1_link" body2="robot_04_right_ankle_2_link" />
+    <exclude body1="robot_04_right_ankle_1_link" body2="robot_04_right_ankle_pitch_link" />
+    <exclude body1="robot_04_right_ankle_1_link" body2="robot_04_right_ankle_roll_link" />
+    <exclude body1="robot_04_right_ankle_1_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_right_ankle_1_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_right_ankle_1_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_right_ankle_2_link" body2="robot_04_right_ankle_pitch_link" />
+    <exclude body1="robot_04_right_ankle_2_link" body2="robot_04_right_ankle_roll_link" />
+    <exclude body1="robot_04_right_ankle_2_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_right_ankle_2_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_right_ankle_2_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_right_ankle_pitch_link" body2="robot_04_right_hip_pitch_link" />
+    <exclude body1="robot_04_right_ankle_pitch_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_right_ankle_pitch_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_right_ankle_roll_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_right_ankle_roll_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_right_ankle_roll_link" body2="robot_04_right_knee_link" />
+    <exclude body1="robot_04_right_elbow_link" body2="robot_04_right_shoulder_pitch_link" />
+    <exclude body1="robot_04_right_elbow_link" body2="robot_04_right_shoulder_roll_link" />
+    <exclude body1="robot_04_right_elbow_link" body2="robot_04_right_wrist_pitch_link" />
+    <exclude body1="robot_04_right_elbow_link" body2="robot_04_right_wrist_roll_link" />
+    <exclude body1="robot_04_right_hip_pitch_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_04_right_hip_pitch_link" body2="robot_04_right_knee_link" />
+    <exclude body1="robot_04_right_hip_pitch_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_right_hip_roll_link" body2="robot_04_right_knee_link" />
+    <exclude body1="robot_04_right_hip_roll_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_right_hip_roll_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_right_hip_yaw_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_right_hip_yaw_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_pitch_link" body2="robot_04_right_shoulder_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_pitch_link" body2="robot_04_right_wrist_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_pitch_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_roll_link" body2="robot_04_right_wrist_pitch_link" />
+    <exclude body1="robot_04_right_shoulder_roll_link" body2="robot_04_right_wrist_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_roll_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_right_shoulder_roll_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_yaw_link" body2="robot_04_right_wrist_pitch_link" />
+    <exclude body1="robot_04_right_shoulder_yaw_link" body2="robot_04_right_wrist_roll_link" />
+    <exclude body1="robot_04_right_shoulder_yaw_link" body2="robot_04_right_wrist_yaw_link" />
+    <exclude body1="robot_04_right_shoulder_yaw_link" body2="robot_04_torso_link" />
+    <exclude body1="robot_04_right_shoulder_yaw_link" body2="robot_04_waist_yaw_link" />
+    <exclude body1="robot_04_right_wrist_roll_link" body2="robot_04_right_wrist_yaw_link" />
+    <exclude body1="robot_04_left_hip_roll_link" body2="robot_04_right_hip_roll_link" />
+    <exclude body1="robot_04_left_hip_yaw_link" body2="robot_04_right_hip_yaw_link" />
+    <exclude body1="robot_05_torso_link" body2="robot_05_left_shoulder_pitch_link" />
+    <exclude body1="robot_05_left_shoulder_pitch_link" body2="robot_05_left_shoulder_roll_link" />
+    <exclude body1="robot_05_left_shoulder_roll_link" body2="robot_05_left_shoulder_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_yaw_link" body2="robot_05_left_elbow_link" />
+    <exclude body1="robot_05_left_elbow_link" body2="robot_05_left_wrist_yaw_link" />
+    <exclude body1="robot_05_left_wrist_yaw_link" body2="robot_05_left_wrist_pitch_link" />
+    <exclude body1="robot_05_left_wrist_pitch_link" body2="robot_05_left_wrist_roll_link" />
+    <exclude body1="robot_05_torso_link" body2="robot_05_right_shoulder_pitch_link" />
+    <exclude body1="robot_05_right_shoulder_pitch_link" body2="robot_05_right_shoulder_roll_link" />
+    <exclude body1="robot_05_right_shoulder_roll_link" body2="robot_05_right_shoulder_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_yaw_link" body2="robot_05_right_elbow_link" />
+    <exclude body1="robot_05_right_elbow_link" body2="robot_05_right_wrist_yaw_link" />
+    <exclude body1="robot_05_right_wrist_yaw_link" body2="robot_05_right_wrist_pitch_link" />
+    <exclude body1="robot_05_right_wrist_pitch_link" body2="robot_05_right_wrist_roll_link" />
+    <exclude body1="robot_05_torso_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_waist_yaw_link" body2="robot_05_left_hip_pitch_link" />
+    <exclude body1="robot_05_left_hip_pitch_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_left_hip_roll_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_left_hip_yaw_link" body2="robot_05_left_knee_link" />
+    <exclude body1="robot_05_left_knee_link" body2="robot_05_left_ankle_1_link" />
+    <exclude body1="robot_05_left_knee_link" body2="robot_05_left_ankle_2_link" />
+    <exclude body1="robot_05_left_knee_link" body2="robot_05_left_ankle_pitch_link" />
+    <exclude body1="robot_05_left_ankle_pitch_link" body2="robot_05_left_ankle_roll_link" />
+    <exclude body1="robot_05_waist_yaw_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_right_hip_pitch_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_right_hip_roll_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_right_hip_yaw_link" body2="robot_05_right_knee_link" />
+    <exclude body1="robot_05_right_knee_link" body2="robot_05_right_ankle_1_link" />
+    <exclude body1="robot_05_right_knee_link" body2="robot_05_right_ankle_2_link" />
+    <exclude body1="robot_05_right_knee_link" body2="robot_05_right_ankle_pitch_link" />
+    <exclude body1="robot_05_right_ankle_pitch_link" body2="robot_05_right_ankle_roll_link" />
+    <exclude body1="robot_05_torso_link" body2="robot_05_head_yaw_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_head_pitch_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_left_hip_pitch_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_left_shoulder_pitch_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_left_shoulder_roll_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_left_shoulder_yaw_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_right_shoulder_pitch_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_right_shoulder_roll_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_right_shoulder_yaw_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_head_pitch_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_left_hip_pitch_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_left_shoulder_pitch_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_left_shoulder_roll_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_left_shoulder_yaw_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_right_shoulder_pitch_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_right_shoulder_roll_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_right_shoulder_yaw_link" />
+    <exclude body1="robot_05_head_yaw_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_left_ankle_1_link" body2="robot_05_left_ankle_2_link" />
+    <exclude body1="robot_05_left_ankle_1_link" body2="robot_05_left_ankle_pitch_link" />
+    <exclude body1="robot_05_left_ankle_1_link" body2="robot_05_left_ankle_roll_link" />
+    <exclude body1="robot_05_left_ankle_1_link" body2="robot_05_left_hip_pitch_link" />
+    <exclude body1="robot_05_left_ankle_1_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_left_ankle_1_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_left_ankle_2_link" body2="robot_05_left_ankle_pitch_link" />
+    <exclude body1="robot_05_left_ankle_2_link" body2="robot_05_left_ankle_roll_link" />
+    <exclude body1="robot_05_left_ankle_2_link" body2="robot_05_left_hip_pitch_link" />
+    <exclude body1="robot_05_left_ankle_2_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_left_ankle_2_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_left_ankle_pitch_link" body2="robot_05_left_hip_pitch_link" />
+    <exclude body1="robot_05_left_ankle_pitch_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_left_ankle_pitch_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_left_ankle_roll_link" body2="robot_05_left_hip_roll_link" />
+    <exclude body1="robot_05_left_ankle_roll_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_left_ankle_roll_link" body2="robot_05_left_knee_link" />
+    <exclude body1="robot_05_left_elbow_link" body2="robot_05_left_shoulder_pitch_link" />
+    <exclude body1="robot_05_left_elbow_link" body2="robot_05_left_shoulder_roll_link" />
+    <exclude body1="robot_05_left_elbow_link" body2="robot_05_left_wrist_pitch_link" />
+    <exclude body1="robot_05_left_elbow_link" body2="robot_05_left_wrist_roll_link" />
+    <exclude body1="robot_05_left_hip_pitch_link" body2="robot_05_left_hip_yaw_link" />
+    <exclude body1="robot_05_left_hip_pitch_link" body2="robot_05_left_knee_link" />
+    <exclude body1="robot_05_left_hip_pitch_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_left_hip_pitch_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_left_hip_roll_link" body2="robot_05_left_knee_link" />
+    <exclude body1="robot_05_left_hip_roll_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_left_hip_roll_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_left_hip_yaw_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_left_hip_yaw_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_pitch_link" body2="robot_05_left_shoulder_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_pitch_link" body2="robot_05_left_wrist_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_pitch_link" body2="robot_05_right_shoulder_pitch_link" />
+    <exclude body1="robot_05_left_shoulder_pitch_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_roll_link" body2="robot_05_left_wrist_pitch_link" />
+    <exclude body1="robot_05_left_shoulder_roll_link" body2="robot_05_left_wrist_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_roll_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_left_shoulder_roll_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_yaw_link" body2="robot_05_left_wrist_pitch_link" />
+    <exclude body1="robot_05_left_shoulder_yaw_link" body2="robot_05_left_wrist_roll_link" />
+    <exclude body1="robot_05_left_shoulder_yaw_link" body2="robot_05_left_wrist_yaw_link" />
+    <exclude body1="robot_05_left_shoulder_yaw_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_left_shoulder_yaw_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_left_wrist_roll_link" body2="robot_05_left_wrist_yaw_link" />
+    <exclude body1="robot_05_right_ankle_1_link" body2="robot_05_right_ankle_2_link" />
+    <exclude body1="robot_05_right_ankle_1_link" body2="robot_05_right_ankle_pitch_link" />
+    <exclude body1="robot_05_right_ankle_1_link" body2="robot_05_right_ankle_roll_link" />
+    <exclude body1="robot_05_right_ankle_1_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_right_ankle_1_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_right_ankle_1_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_right_ankle_2_link" body2="robot_05_right_ankle_pitch_link" />
+    <exclude body1="robot_05_right_ankle_2_link" body2="robot_05_right_ankle_roll_link" />
+    <exclude body1="robot_05_right_ankle_2_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_right_ankle_2_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_right_ankle_2_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_right_ankle_pitch_link" body2="robot_05_right_hip_pitch_link" />
+    <exclude body1="robot_05_right_ankle_pitch_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_right_ankle_pitch_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_right_ankle_roll_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_right_ankle_roll_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_right_ankle_roll_link" body2="robot_05_right_knee_link" />
+    <exclude body1="robot_05_right_elbow_link" body2="robot_05_right_shoulder_pitch_link" />
+    <exclude body1="robot_05_right_elbow_link" body2="robot_05_right_shoulder_roll_link" />
+    <exclude body1="robot_05_right_elbow_link" body2="robot_05_right_wrist_pitch_link" />
+    <exclude body1="robot_05_right_elbow_link" body2="robot_05_right_wrist_roll_link" />
+    <exclude body1="robot_05_right_hip_pitch_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_05_right_hip_pitch_link" body2="robot_05_right_knee_link" />
+    <exclude body1="robot_05_right_hip_pitch_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_right_hip_roll_link" body2="robot_05_right_knee_link" />
+    <exclude body1="robot_05_right_hip_roll_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_right_hip_roll_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_right_hip_yaw_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_right_hip_yaw_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_pitch_link" body2="robot_05_right_shoulder_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_pitch_link" body2="robot_05_right_wrist_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_pitch_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_roll_link" body2="robot_05_right_wrist_pitch_link" />
+    <exclude body1="robot_05_right_shoulder_roll_link" body2="robot_05_right_wrist_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_roll_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_right_shoulder_roll_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_yaw_link" body2="robot_05_right_wrist_pitch_link" />
+    <exclude body1="robot_05_right_shoulder_yaw_link" body2="robot_05_right_wrist_roll_link" />
+    <exclude body1="robot_05_right_shoulder_yaw_link" body2="robot_05_right_wrist_yaw_link" />
+    <exclude body1="robot_05_right_shoulder_yaw_link" body2="robot_05_torso_link" />
+    <exclude body1="robot_05_right_shoulder_yaw_link" body2="robot_05_waist_yaw_link" />
+    <exclude body1="robot_05_right_wrist_roll_link" body2="robot_05_right_wrist_yaw_link" />
+    <exclude body1="robot_05_left_hip_roll_link" body2="robot_05_right_hip_roll_link" />
+    <exclude body1="robot_05_left_hip_yaw_link" body2="robot_05_right_hip_yaw_link" />
+    <exclude body1="robot_06_torso_link" body2="robot_06_left_shoulder_pitch_link" />
+    <exclude body1="robot_06_left_shoulder_pitch_link" body2="robot_06_left_shoulder_roll_link" />
+    <exclude body1="robot_06_left_shoulder_roll_link" body2="robot_06_left_shoulder_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_yaw_link" body2="robot_06_left_elbow_link" />
+    <exclude body1="robot_06_left_elbow_link" body2="robot_06_left_wrist_yaw_link" />
+    <exclude body1="robot_06_left_wrist_yaw_link" body2="robot_06_left_wrist_pitch_link" />
+    <exclude body1="robot_06_left_wrist_pitch_link" body2="robot_06_left_wrist_roll_link" />
+    <exclude body1="robot_06_torso_link" body2="robot_06_right_shoulder_pitch_link" />
+    <exclude body1="robot_06_right_shoulder_pitch_link" body2="robot_06_right_shoulder_roll_link" />
+    <exclude body1="robot_06_right_shoulder_roll_link" body2="robot_06_right_shoulder_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_yaw_link" body2="robot_06_right_elbow_link" />
+    <exclude body1="robot_06_right_elbow_link" body2="robot_06_right_wrist_yaw_link" />
+    <exclude body1="robot_06_right_wrist_yaw_link" body2="robot_06_right_wrist_pitch_link" />
+    <exclude body1="robot_06_right_wrist_pitch_link" body2="robot_06_right_wrist_roll_link" />
+    <exclude body1="robot_06_torso_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_waist_yaw_link" body2="robot_06_left_hip_pitch_link" />
+    <exclude body1="robot_06_left_hip_pitch_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_left_hip_roll_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_left_hip_yaw_link" body2="robot_06_left_knee_link" />
+    <exclude body1="robot_06_left_knee_link" body2="robot_06_left_ankle_1_link" />
+    <exclude body1="robot_06_left_knee_link" body2="robot_06_left_ankle_2_link" />
+    <exclude body1="robot_06_left_knee_link" body2="robot_06_left_ankle_pitch_link" />
+    <exclude body1="robot_06_left_ankle_pitch_link" body2="robot_06_left_ankle_roll_link" />
+    <exclude body1="robot_06_waist_yaw_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_right_hip_pitch_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_right_hip_roll_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_right_hip_yaw_link" body2="robot_06_right_knee_link" />
+    <exclude body1="robot_06_right_knee_link" body2="robot_06_right_ankle_1_link" />
+    <exclude body1="robot_06_right_knee_link" body2="robot_06_right_ankle_2_link" />
+    <exclude body1="robot_06_right_knee_link" body2="robot_06_right_ankle_pitch_link" />
+    <exclude body1="robot_06_right_ankle_pitch_link" body2="robot_06_right_ankle_roll_link" />
+    <exclude body1="robot_06_torso_link" body2="robot_06_head_yaw_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_head_pitch_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_left_hip_pitch_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_left_shoulder_pitch_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_left_shoulder_roll_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_left_shoulder_yaw_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_right_shoulder_pitch_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_right_shoulder_roll_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_right_shoulder_yaw_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_head_pitch_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_left_hip_pitch_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_left_shoulder_pitch_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_left_shoulder_roll_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_left_shoulder_yaw_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_right_shoulder_pitch_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_right_shoulder_roll_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_right_shoulder_yaw_link" />
+    <exclude body1="robot_06_head_yaw_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_left_ankle_1_link" body2="robot_06_left_ankle_2_link" />
+    <exclude body1="robot_06_left_ankle_1_link" body2="robot_06_left_ankle_pitch_link" />
+    <exclude body1="robot_06_left_ankle_1_link" body2="robot_06_left_ankle_roll_link" />
+    <exclude body1="robot_06_left_ankle_1_link" body2="robot_06_left_hip_pitch_link" />
+    <exclude body1="robot_06_left_ankle_1_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_left_ankle_1_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_left_ankle_2_link" body2="robot_06_left_ankle_pitch_link" />
+    <exclude body1="robot_06_left_ankle_2_link" body2="robot_06_left_ankle_roll_link" />
+    <exclude body1="robot_06_left_ankle_2_link" body2="robot_06_left_hip_pitch_link" />
+    <exclude body1="robot_06_left_ankle_2_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_left_ankle_2_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_left_ankle_pitch_link" body2="robot_06_left_hip_pitch_link" />
+    <exclude body1="robot_06_left_ankle_pitch_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_left_ankle_pitch_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_left_ankle_roll_link" body2="robot_06_left_hip_roll_link" />
+    <exclude body1="robot_06_left_ankle_roll_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_left_ankle_roll_link" body2="robot_06_left_knee_link" />
+    <exclude body1="robot_06_left_elbow_link" body2="robot_06_left_shoulder_pitch_link" />
+    <exclude body1="robot_06_left_elbow_link" body2="robot_06_left_shoulder_roll_link" />
+    <exclude body1="robot_06_left_elbow_link" body2="robot_06_left_wrist_pitch_link" />
+    <exclude body1="robot_06_left_elbow_link" body2="robot_06_left_wrist_roll_link" />
+    <exclude body1="robot_06_left_hip_pitch_link" body2="robot_06_left_hip_yaw_link" />
+    <exclude body1="robot_06_left_hip_pitch_link" body2="robot_06_left_knee_link" />
+    <exclude body1="robot_06_left_hip_pitch_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_left_hip_pitch_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_left_hip_roll_link" body2="robot_06_left_knee_link" />
+    <exclude body1="robot_06_left_hip_roll_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_left_hip_roll_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_left_hip_yaw_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_left_hip_yaw_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_pitch_link" body2="robot_06_left_shoulder_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_pitch_link" body2="robot_06_left_wrist_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_pitch_link" body2="robot_06_right_shoulder_pitch_link" />
+    <exclude body1="robot_06_left_shoulder_pitch_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_roll_link" body2="robot_06_left_wrist_pitch_link" />
+    <exclude body1="robot_06_left_shoulder_roll_link" body2="robot_06_left_wrist_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_roll_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_left_shoulder_roll_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_yaw_link" body2="robot_06_left_wrist_pitch_link" />
+    <exclude body1="robot_06_left_shoulder_yaw_link" body2="robot_06_left_wrist_roll_link" />
+    <exclude body1="robot_06_left_shoulder_yaw_link" body2="robot_06_left_wrist_yaw_link" />
+    <exclude body1="robot_06_left_shoulder_yaw_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_left_shoulder_yaw_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_left_wrist_roll_link" body2="robot_06_left_wrist_yaw_link" />
+    <exclude body1="robot_06_right_ankle_1_link" body2="robot_06_right_ankle_2_link" />
+    <exclude body1="robot_06_right_ankle_1_link" body2="robot_06_right_ankle_pitch_link" />
+    <exclude body1="robot_06_right_ankle_1_link" body2="robot_06_right_ankle_roll_link" />
+    <exclude body1="robot_06_right_ankle_1_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_right_ankle_1_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_right_ankle_1_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_right_ankle_2_link" body2="robot_06_right_ankle_pitch_link" />
+    <exclude body1="robot_06_right_ankle_2_link" body2="robot_06_right_ankle_roll_link" />
+    <exclude body1="robot_06_right_ankle_2_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_right_ankle_2_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_right_ankle_2_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_right_ankle_pitch_link" body2="robot_06_right_hip_pitch_link" />
+    <exclude body1="robot_06_right_ankle_pitch_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_right_ankle_pitch_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_right_ankle_roll_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_right_ankle_roll_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_right_ankle_roll_link" body2="robot_06_right_knee_link" />
+    <exclude body1="robot_06_right_elbow_link" body2="robot_06_right_shoulder_pitch_link" />
+    <exclude body1="robot_06_right_elbow_link" body2="robot_06_right_shoulder_roll_link" />
+    <exclude body1="robot_06_right_elbow_link" body2="robot_06_right_wrist_pitch_link" />
+    <exclude body1="robot_06_right_elbow_link" body2="robot_06_right_wrist_roll_link" />
+    <exclude body1="robot_06_right_hip_pitch_link" body2="robot_06_right_hip_yaw_link" />
+    <exclude body1="robot_06_right_hip_pitch_link" body2="robot_06_right_knee_link" />
+    <exclude body1="robot_06_right_hip_pitch_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_right_hip_roll_link" body2="robot_06_right_knee_link" />
+    <exclude body1="robot_06_right_hip_roll_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_right_hip_roll_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_right_hip_yaw_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_right_hip_yaw_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_pitch_link" body2="robot_06_right_shoulder_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_pitch_link" body2="robot_06_right_wrist_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_pitch_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_roll_link" body2="robot_06_right_wrist_pitch_link" />
+    <exclude body1="robot_06_right_shoulder_roll_link" body2="robot_06_right_wrist_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_roll_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_right_shoulder_roll_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_yaw_link" body2="robot_06_right_wrist_pitch_link" />
+    <exclude body1="robot_06_right_shoulder_yaw_link" body2="robot_06_right_wrist_roll_link" />
+    <exclude body1="robot_06_right_shoulder_yaw_link" body2="robot_06_right_wrist_yaw_link" />
+    <exclude body1="robot_06_right_shoulder_yaw_link" body2="robot_06_torso_link" />
+    <exclude body1="robot_06_right_shoulder_yaw_link" body2="robot_06_waist_yaw_link" />
+    <exclude body1="robot_06_right_wrist_roll_link" body2="robot_06_right_wrist_yaw_link" />
+    <exclude body1="robot_06_left_hip_roll_link" body2="robot_06_right_hip_roll_link" />
+    <exclude body1="robot_06_left_hip_yaw_link" body2="robot_06_right_hip_yaw_link" />
+  </contact>
+</mujoco>

@@ -4,7 +4,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 
@@ -16,8 +18,8 @@ namespace sim_z01_std_robocup {
 namespace {
 
 // 空闲/复位时的球门坐标兜底值（模型里读不到时才用）。
-constexpr double kGoalOppositeX = 7.02;
-constexpr double kGoalSelfX = -7.02;
+constexpr double kGoalOppositeX = 11.02;
+constexpr double kGoalSelfX = -11.02;
 // 球门"门口"高度：与 football_player 的 target_destination 约定一致。
 constexpr double kGoalPublishZ = 0.11;
 // 跟踪模式下的窗口相机预设（俯瞰模式用 config 里的 camera_* 参数）。
@@ -26,6 +28,9 @@ constexpr double kTrackCameraAzimuth = 145.0;
 constexpr double kTrackCameraElevation = -20.0;
 // 容量自检间隔与球状态发布节拍。
 constexpr std::int64_t kCapacityCheckIntervalUs = 1000000;
+// 持续接触时的最小事件间隔（us）：既能在带球时持续刷新“最后触球时间”，
+// 又不会让物理线程每个 2.5ms 步都发一条消息。
+constexpr std::int64_t kBallContactCooldownUs = 50000;  // 50 ms
 
 std::string DescribeRequest(uint32_t robot_mask, bool ball_reset) {
   std::ostringstream out;
@@ -68,6 +73,11 @@ SimZ01StdRobocup::SimZ01StdRobocup(const rclcpp::NodeOptions& options)
   ball_pose_pub_ = master_node_->create_publisher<geometry_msgs::msg::Point>("/sim/ball_pose", 10);
   ball_twist_pub_ =
       master_node_->create_publisher<geometry_msgs::msg::Vector3>("/sim/ball_twist", 10);
+  // 触球事件：match_manager 用来判“出界前最后触球方”。
+  // 用 String+JSON 而不是自定义 msg，避免改冻结的 robot_interfaces 接口快照。
+  // reliable + 深度 50：兼容默认可靠订阅；match_manager 的 best_effort 订阅也可匹配。
+  ball_contact_pub_ = master_node_->create_publisher<std_msgs::msg::String>(
+      "/sim/ball_contact", rclcpp::QoS(50));
   goal_team_a_pub_ =
       master_node_->create_publisher<geometry_msgs::msg::Point>("/sim/goal_team_a", 10);
   goal_team_b_pub_ =
@@ -158,15 +168,17 @@ void SimZ01StdRobocup::DeclareParameters() {
                 static_cast<long>(depthcam_wait_us_));
   }
   track_robot_index_ = master_node_->declare_parameter<int>("track_robot_index", 0);
-  camera_distance_ = master_node_->declare_parameter<double>("camera_distance", 16.0);
+  camera_distance_ = master_node_->declare_parameter<double>("camera_distance", 24.0);
   camera_azimuth_ = master_node_->declare_parameter<double>("camera_azimuth", 90.0);
   camera_elevation_ = master_node_->declare_parameter<double>("camera_elevation", -35.0);
+  camera_lookat_x_ = master_node_->declare_parameter<double>("camera_lookat_x", 0.0);
+  camera_lookat_y_ = master_node_->declare_parameter<double>("camera_lookat_y", 0.0);
   camera_lookat_z_ = master_node_->declare_parameter<double>("camera_lookat_z", 0.5);
   sideline_margin_ = master_node_->declare_parameter<double>("sideline_margin", 0.7);
   const auto team_a = master_node_->declare_parameter<std::vector<double>>(
-      "team_a_x_range", std::vector<double>{0.5, 6.5});
+      "team_a_x_range", std::vector<double>{0.5, 10.5});
   const auto team_b = master_node_->declare_parameter<std::vector<double>>(
-      "team_b_x_range", std::vector<double>{-6.5, -0.5});
+      "team_b_x_range", std::vector<double>{-10.5, -0.5});
   min_teammate_distance_ =
       master_node_->declare_parameter<double>("min_teammate_distance", 1.0);
   spawn_max_attempts_ = master_node_->declare_parameter<int>("spawn_max_attempts", 50);
@@ -359,19 +371,21 @@ void SimZ01StdRobocup::InitCamera() {
       sim_->camera = 1;
       RCLCPP_INFO(master_node_->get_logger(), "窗口相机跟踪 robot_0%d", track_robot_index_);
     } else {
-      // 默认自由俯瞰全场：机位固定在场心上方，看向场地中心。
+      // 自由俯瞰：相机固定在 camera_lookat_{x,y,z} 上方，可瞄准场内任意点。
       sim_->cam.type = mjCAMERA_FREE;
       sim_->cam.fixedcamid = -1;
       sim_->cam.trackbodyid = 0;
-      sim_->cam.lookat[0] = 0.0;
-      sim_->cam.lookat[1] = 0.0;
+      sim_->cam.lookat[0] = camera_lookat_x_;
+      sim_->cam.lookat[1] = camera_lookat_y_;
       sim_->cam.lookat[2] = camera_lookat_z_;
       sim_->cam.distance = camera_distance_;
       sim_->cam.azimuth = camera_azimuth_;
       sim_->cam.elevation = camera_elevation_;
       sim_->camera = 0;
       RCLCPP_INFO(master_node_->get_logger(),
-                  "窗口相机自由俯瞰全场（distance=%.1f azimuth=%.1f elevation=%.1f）",
+                  "窗口相机自由俯瞰（lookat=(%.2f, %.2f, %.2f) distance=%.1f "
+                  "azimuth=%.1f elevation=%.1f）",
+                  camera_lookat_x_, camera_lookat_y_, camera_lookat_z_,
                   camera_distance_, camera_azimuth_, camera_elevation_);
     }
   }
@@ -383,6 +397,11 @@ void SimZ01StdRobocup::ComputeControl(const mjModel* m, mjData* d) {
   }
   for (auto& robot : robots_) {
     robot->ComputeControl(m, d);
+  }
+  // 每步一次（Euler）：mj_fwdPosition 已经填好 d->contact，这里读到的就是
+  // 本步的球-机器人接触。放在控制计算之后，避免影响 6 台机器人的控制时序。
+  if (!suppress_ball_contacts_) {
+    PublishBallContacts(m, d);
   }
 }
 
@@ -438,6 +457,48 @@ bool SimZ01StdRobocup::LookupSceneObjects() {
   const int ball_joint = m_->body_jntadr[ball_body_id_];
   ball_qpos_adr_ = m_->jnt_qposadr[ball_joint];
   ball_dof_adr_ = m_->jnt_dofadr[ball_joint];
+
+  // 球的碰撞 geom：优先按名字；模型改名时退化为“球 body 上第一个可碰撞 geom”。
+  ball_geom_id_ = mj_name2id(m_, mjOBJ_GEOM, "ball_geom");
+  if (ball_geom_id_ < 0) {
+    for (int g = 0; g < m_->ngeom; ++g) {
+      if (m_->geom_bodyid[g] == ball_body_id_ && m_->geom_contype[g] != 0) {
+        ball_geom_id_ = g;
+        break;
+      }
+    }
+  }
+  // geom id -> robot index：机器人 body 统一带 "robot_0X_" 前缀（见 RobotModelSpec）。
+  // 预计算一次后，接触检测每步只需 O(1) 查表，不用做字符串匹配。
+  geom_robot_index_.assign(m_->ngeom, -1);
+  int robot_geom_count = 0;
+  for (int g = 0; g < m_->ngeom; ++g) {
+    const int body = m_->geom_bodyid[g];
+    const char* body_name = mj_id2name(m_, mjOBJ_BODY, body);
+    if (body_name == nullptr) {
+      continue;
+    }
+    for (int r = 0; r < RobotModelSpec::kRobotCount; ++r) {
+      const std::string& prefix = robots_[r]->spec().mj_prefix;
+      if (!prefix.empty() && std::strncmp(body_name, prefix.c_str(), prefix.size()) == 0) {
+        geom_robot_index_[g] = r;
+        ++robot_geom_count;
+        break;
+      }
+    }
+  }
+  next_ball_contact_pub_us_.fill(0);
+  if (ball_geom_id_ < 0) {
+    RCLCPP_ERROR(master_node_->get_logger(),
+                 "模型里找不到球的碰撞 geom（ball_geom）：/sim/ball_contact 将不发布");
+  } else if (robot_geom_count == 0) {
+    RCLCPP_ERROR(master_node_->get_logger(),
+                 "没有 geom 能映射到 robot_0X_ body：/sim/ball_contact 将不发布");
+  } else {
+    RCLCPP_INFO(master_node_->get_logger(),
+                "触球检测就绪: ball_geom=%d, robot geoms=%d/%d -> /sim/ball_contact",
+                ball_geom_id_, robot_geom_count, m_->ngeom);
+  }
 
   const int preview_body = mj_name2id(m_, mjOBJ_BODY, "ball_preview");
   ball_preview_mocap_id_ = preview_body >= 0 ? m_->body_mocapid[preview_body] : -1;
@@ -575,7 +636,11 @@ void SimZ01StdRobocup::ApplyPendingRequests(mjData* d) {
 
   if (changed) {
     // 位置/速度改完后前向计算一次，保证接触、传感器等派生量立刻自洽。
+    // 这次 mj_forward 也会走 mjcb_control -> ComputeControl；摆球/复位造成的
+    // 瞬时重叠不是比赛触球，抑制掉，只让后续真实物理步产生事件。
+    suppress_ball_contacts_ = true;
     mj_forward(m_, d);
+    suppress_ball_contacts_ = false;
   }
 }
 
@@ -631,6 +696,90 @@ void SimZ01StdRobocup::PublishTick(const mjData* d, std::int64_t time_us, bool t
   twist.y = d->qvel[ball_dof_adr_ + 1];
   twist.z = d->qvel[ball_dof_adr_ + 2];
   ball_twist_pub_->publish(twist);
+}
+
+void SimZ01StdRobocup::PublishBallContacts(const mjModel* m, const mjData* d) {
+  if (m == nullptr || d == nullptr || ball_contact_pub_ == nullptr ||
+      ball_geom_id_ < 0 || ball_qpos_adr_ < 0 || ball_dof_adr_ < 0 ||
+      geom_robot_index_.size() != static_cast<std::size_t>(m->ngeom)) {
+    return;
+  }
+  // 暂停时 mj_forward 也会触发控制回调；此时球是静止的，不需要重复报事件。
+  if (sim_ == nullptr || sim_->run == 0) {
+    return;
+  }
+
+  const std::int64_t now_us = static_cast<std::int64_t>(d->time * 1.0e6);
+  std::array<bool, RobotModelSpec::kRobotCount> in_contact{};
+  std::array<int, RobotModelSpec::kRobotCount> contact_geom{};
+  std::array<double, RobotModelSpec::kRobotCount> contact_dist{};
+  std::array<std::array<double, 3>, RobotModelSpec::kRobotCount> contact_pos{};
+  contact_geom.fill(-1);
+  contact_dist.fill(0.0);
+
+  for (int i = 0; i < d->ncon; ++i) {
+    const mjContact& c = d->contact[i];
+    int other = -1;
+    if (c.geom1 == ball_geom_id_) {
+      other = c.geom2;
+    } else if (c.geom2 == ball_geom_id_) {
+      other = c.geom1;
+    } else {
+      continue;
+    }
+    if (other < 0 || other >= m->ngeom) {
+      continue;
+    }
+    const int robot = geom_robot_index_[other];
+    if (robot < 0) {
+      continue;  // 地面/球门等非机器人 geom
+    }
+    // 同一机器人可能同时有多个 geom 接触（脚掌+脚踝…）：保留穿透最深的那个，
+    // 作为 tie-break 的“接触强度”近似（ComputeControl 阶段 efc_force 还是上一步的，
+    // 不能可靠地用它算接触力）。
+    if (!in_contact[robot] || c.dist < contact_dist[robot]) {
+      contact_dist[robot] = c.dist;
+      contact_geom[robot] = other;
+      contact_pos[robot] = {c.pos[0], c.pos[1], c.pos[2]};
+    }
+    in_contact[robot] = true;
+  }
+
+  for (int r = 0; r < RobotModelSpec::kRobotCount; ++r) {
+    if (!in_contact[r] || now_us < next_ball_contact_pub_us_[r]) {
+      continue;  // 无接触；或持续接触但未到 50ms 续报节拍
+    }
+
+    const std::string& prefix = robots_[r]->spec().mj_prefix;
+    const std::string robot_name =
+        prefix.size() > 1 ? prefix.substr(0, prefix.size() - 1)
+                          : ("robot_0" + std::to_string(r + 1));
+    const char* geom_name = mj_id2name(m, mjOBJ_GEOM, contact_geom[r]);
+
+    std::ostringstream js;
+    js << std::fixed << std::setprecision(6);
+    js << "{\"robot\":\"" << robot_name << "\""
+       << ",\"sim_time\":" << d->time
+       // 接触时刻的球心世界坐标/速度：match_manager 用它排除“球已出界后追球触碰”
+       << ",\"x\":" << d->qpos[ball_qpos_adr_ + 0]
+       << ",\"y\":" << d->qpos[ball_qpos_adr_ + 1]
+       << ",\"z\":" << d->qpos[ball_qpos_adr_ + 2]
+       << ",\"vx\":" << d->qvel[ball_dof_adr_ + 0]
+       << ",\"vy\":" << d->qvel[ball_dof_adr_ + 1]
+       << ",\"vz\":" << d->qvel[ball_dof_adr_ + 2]
+       // 接触点世界坐标与 MuJoCo 有符号距离（负=穿透，越负越深）
+       << ",\"cx\":" << contact_pos[r][0]
+       << ",\"cy\":" << contact_pos[r][1]
+       << ",\"cz\":" << contact_pos[r][2]
+       << ",\"dist\":" << contact_dist[r]
+       << ",\"geom\":\"" << (geom_name != nullptr ? geom_name : "") << "\""
+       << "}";
+
+    std_msgs::msg::String msg;
+    msg.data = js.str();
+    ball_contact_pub_->publish(msg);
+    next_ball_contact_pub_us_[r] = now_us + kBallContactCooldownUs;
+  }
 }
 
 void SimZ01StdRobocup::PublishGoals() {

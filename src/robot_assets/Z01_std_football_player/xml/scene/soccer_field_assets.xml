@@ -4,8 +4,12 @@
 <asset>
   <texture name="field_tex" type="2d" builtin="checker" rgb1="0.12 0.52 0.12" rgb2="0.16 0.58 0.16" width="300" height="300"/>
   <material name="field_mat" texture="field_tex" texuniform="true" texrepeat="14 9" reflectance="0"/>
+  <material name="field_mat_large" texture="field_tex" texuniform="true" texrepeat="16 11" reflectance="0"/>
   <material name="line_mat" rgba="1 1 1 1"/>
   <material name="goal_post_mat" rgba="0.92 0.92 0.92 1"/>
   <material name="ball_material" rgba="0.2 0.6 0.9 1.0" reflectance="0.3"/>
   <mesh name="circle_ring_mesh" file="center_circle_ring.obj" scale="1 1 1"/>
+  <!-- Large 22x14 场地：中圈 R1.88-2.00；角弧为 +x/+y 象限的四分之一环。 -->
+  <mesh name="center_circle_ring_large_mesh" file="center_circle_ring_large.obj" scale="1 1 1"/>
+  <mesh name="corner_arc_ring_mesh" file="corner_arc_ring.obj" scale="1 1 1"/>
 </asset>
