@@ -10,6 +10,7 @@ MUJOCO_LOG.TXT
 
 # 本机私有配置覆盖（存在时优先于 roster.yaml / inventory.yaml）
 /roster.local.yaml
+/roster*.local.yaml
 /inventory.local.yaml
 
 # python
