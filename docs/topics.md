@@ -45,6 +45,8 @@
 
 `--ball-source yolo` 时中继的 `perception/ball` 与 `perception/target_point` 由 `tools/yolo_perception.py` 接管，球位置用 `/<r>/head_to_base`（相机光学系→躯干系；该话题无发布者时用 `/<r>/driver/joint_states` 的 `head_yaw/head_pitch` 按 Z01 头部链计算）转到基座系；GT 的 `ground_truth_ball/pose` 仍由中继发布。
 
+`--ball-source fov` 时中继仍发布 GT 球，但只有球在头部相机视场内（Z01 头部链 + `fov_h_deg`/`fov_v_deg`，默认 89°×58°）才发布真实位置；视场外发布 `confidence=0` 的零位球与零 `target_point`。
+
 ## 比赛（域 100，经桥到 10）
 
 | 话题 | 类型 |

@@ -27,11 +27,14 @@
 #include <string>
 #include <vector>
 
+#include <cmath>
+
 #include <geometry_msgs/msg/point.hpp>
 #include <geometry_msgs/msg/pose2_d.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <robot_interfaces/msg/ball.hpp>
+#include <robot_interfaces/msg/joint_states.hpp>
 #include <yesense_interface/msg/nav_all.hpp>
 
 namespace {
@@ -80,6 +83,73 @@ void WorldToBase(const Rot3& rot, const std::array<double, 3>& p_world,
   *bz = r[2] * dx + r[5] * dy + r[8] * dz;
 }
 
+Rot3 Mul(const Rot3& a, const Rot3& b) {
+  Rot3 out;
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      double s = 0.0;
+      for (int k = 0; k < 3; ++k) s += a.r[i * 3 + k] * b.r[k * 3 + j];
+      out.r[i * 3 + j] = s;
+    }
+  }
+  return out;
+}
+
+Rot3 Rz(double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  Rot3 out;
+  out.r = {c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0};
+  return out;
+}
+
+Rot3 Ry(double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  Rot3 out;
+  out.r = {c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c};
+  return out;
+}
+
+std::array<double, 3> Mul(const Rot3& r, const std::array<double, 3>& v) {
+  return {r.r[0] * v[0] + r.r[1] * v[1] + r.r[2] * v[2],
+          r.r[3] * v[0] + r.r[4] * v[1] + r.r[5] * v[2],
+          r.r[6] * v[0] + r.r[7] * v[1] + r.r[8] * v[2]};
+}
+
+// Z01 head chain (same constants as zl robot_external/head_pose.py):
+// torso -> head_yaw -> head_pitch -> camera optical (x right, y down, z forward).
+constexpr double kHeadYawX = 0.0005;
+constexpr double kHeadYawZ = 0.325;
+constexpr double kHeadPitchZ = 0.054;
+constexpr double kCameraX = 0.065162;
+constexpr double kCameraZ = 0.0934945;
+constexpr double kCameraTilt = 0.628319;  // 36 deg
+
+void HeadCameraInBase(double yaw, double pitch, Rot3* rot, std::array<double, 3>* pos) {
+  const Rot3 rz = Rz(yaw);
+  const Rot3 r_head = Mul(rz, Ry(pitch));
+  const Rot3 r_optical = RotationFromQuat(0.5, -0.5, 0.5, -0.5);  // (-0.5,0.5,-0.5,0.5)
+  *rot = Mul(Mul(r_head, Ry(kCameraTilt)), r_optical);
+  const auto pitch_off = Mul(rz, std::array<double, 3>{{0.0, 0.0, kHeadPitchZ}});
+  const auto cam_off = Mul(r_head, std::array<double, 3>{{kCameraX, 0.0, kCameraZ}});
+  *pos = {kHeadYawX + pitch_off[0] + cam_off[0],
+          pitch_off[1] + cam_off[1],
+          kHeadYawZ + pitch_off[2] + cam_off[2]};
+}
+
+bool InHeadFov(const Rot3& rot, const std::array<double, 3>& pos,
+               const std::array<double, 3>& p_base, double fov_h, double fov_v) {
+  const double dx = p_base[0] - pos[0];
+  const double dy = p_base[1] - pos[1];
+  const double dz = p_base[2] - pos[2];
+  const auto& r = rot.r;
+  const double cx = r[0] * dx + r[3] * dy + r[6] * dz;
+  const double cy = r[1] * dx + r[4] * dy + r[7] * dz;
+  const double cz = r[2] * dx + r[5] * dy + r[8] * dz;
+  if (cz <= 1e-6) return false;
+  return std::fabs(std::atan2(cx, cz)) <= 0.5 * fov_h &&
+         std::fabs(std::atan2(cy, cz)) <= 0.5 * fov_v;
+}
+
 // A 队 = robot_01..03，B 队 = robot_04..06（与 sim 的固定队伍映射一致）。
 bool IsTeamA(const std::string& name) {
   if (name.size() < 2) return true;
@@ -98,6 +168,8 @@ struct RobotEntry {
   yesense_interface::msg::NavAll nav;
   bool has_nav{false};
   double nav_stamp_sec{0.0};
+  double head_yaw{0.0};
+  double head_pitch{0.0};
 
   rclcpp::Publisher<geometry_msgs::msg::Pose2D>::SharedPtr gt_pose_pub;
   rclcpp::Publisher<geometry_msgs::msg::Point>::SharedPtr gt_ball_pub;
@@ -118,12 +190,16 @@ class SimRelayNode : public rclcpp::Node {
     ball_timeout_sec_ = this->declare_parameter<double>("ball_timeout_sec", 0.5);
     goal_timeout_sec_ = this->declare_parameter<double>("goal_timeout_sec", 1.0);
     perception_source_ = this->declare_parameter<std::string>("perception_source", "gt");
+    fov_h_deg_ = this->declare_parameter<double>("fov_h_deg", 89.0);
+    fov_v_deg_ = this->declare_parameter<double>("fov_v_deg", 58.0);
     yolo_ = (perception_source_ == "yolo");
-    if (perception_source_ != "gt" && !yolo_) {
+    fov_ = (perception_source_ == "fov");
+    if (perception_source_ != "gt" && !yolo_ && !fov_) {
       RCLCPP_WARN(this->get_logger(), "perception_source=%s 不支持，按 gt 运行",
                   perception_source_.c_str());
       perception_source_ = "gt";
       yolo_ = false;
+      fov_ = false;
     }
 
     std::istringstream iss(robots_param);
@@ -165,6 +241,24 @@ class SimRelayNode : public rclcpp::Node {
             e.nav = *msg;
             e.has_nav = true;
             e.nav_stamp_sec = this->now().seconds();
+          }));
+    }
+
+    // 头部关节角：perception_source=fov 时用 Z01 头部链判断球是否在相机视场。
+    for (size_t i = 0; i < robots_.size(); ++i) {
+      if (!fov_) break;
+      const std::string topic = "/" + robots_[i]->name + "/driver/joint_states";
+      joint_subs_.push_back(this->create_subscription<robot_interfaces::msg::JointStates>(
+          topic, nav_qos,
+          [this, i](const robot_interfaces::msg::JointStates::SharedPtr msg) {
+            auto& e = *robots_[i];
+            for (const auto& s : msg->states) {
+              if (s.joint_name == "head_yaw") {
+                e.head_yaw = s.position;
+              } else if (s.joint_name == "head_pitch") {
+                e.head_pitch = s.position;
+              }
+            }
           }));
     }
 
@@ -256,21 +350,32 @@ class SimRelayNode : public rclcpp::Node {
       const std::array<double, 3> p_world{{px, py, pz}};
       double bx = 0.0, by = 0.0, bz = 0.0;
 
-      // With perception_source=yolo the external YOLO node owns the ball topics.
+      // gt = always; fov = GT only while the ball is inside the head-camera FOV
+      // (a zero-confidence sentinel otherwise, so the RL manager always has a
+      // ball input and the adapter reads it as "not seen"); yolo = the external
+      // YOLO node owns the ball topics.
       if (!yolo_) {
         WorldToBase(rot, p_world, ball_.x, ball_.y, ball_.z, &bx, &by, &bz);
+        bool visible = true;
+        if (fov_) {
+          Rot3 cam_rot;
+          std::array<double, 3> cam_pos{};
+          HeadCameraInBase(e->head_yaw, e->head_pitch, &cam_rot, &cam_pos);
+          visible = InHeadFov(cam_rot, cam_pos, {bx, by, bz},
+                              fov_h_deg_ * kPi / 180.0, fov_v_deg_ * kPi / 180.0);
+        }
         robot_interfaces::msg::Ball ball_msg;
         ball_msg.header.stamp = this->now();
         ball_msg.header.frame_id = e->name + "/base";
-        ball_msg.x = bx;
-        ball_msg.y = by;
-        ball_msg.confidence = 100.0;
+        ball_msg.x = visible ? bx : 0.0;
+        ball_msg.y = visible ? by : 0.0;
+        ball_msg.confidence = visible ? 100.0 : 0.0;
         e->ball_pub->publish(ball_msg);
 
         geometry_msgs::msg::Point target_point;
-        target_point.x = bx;
-        target_point.y = by;
-        target_point.z = bz;
+        target_point.x = visible ? bx : 0.0;
+        target_point.y = visible ? by : 0.0;
+        target_point.z = visible ? bz : 0.0;
         e->target_point_pub->publish(target_point);
       }
 
@@ -305,10 +410,14 @@ class SimRelayNode : public rclcpp::Node {
   double goal_timeout_sec_{1.0};
   std::string perception_source_{"gt"};
   bool yolo_{false};
+  bool fov_{false};
+  double fov_h_deg_{89.0};
+  double fov_v_deg_{58.0};
   long tick_count_{0};
 
   std::vector<std::shared_ptr<RobotEntry>> robots_;
   std::vector<rclcpp::Subscription<yesense_interface::msg::NavAll>::SharedPtr> nav_subs_;
+  std::vector<rclcpp::Subscription<robot_interfaces::msg::JointStates>::SharedPtr> joint_subs_;
 
   geometry_msgs::msg::Point ball_;
   bool has_ball_{false};

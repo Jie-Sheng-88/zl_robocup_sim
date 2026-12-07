@@ -22,7 +22,10 @@ def generate_launch_description():
         DeclareLaunchArgument("goal_timeout_sec", default_value="1.0"),
         DeclareLaunchArgument(
             "perception_source", default_value="gt",
-            description="gt = relay GT ball, yolo = external YOLO node publishes the ball"),
+            description="gt = relay GT ball, fov = relay GT ball only while it is in the "
+                        "head-camera FOV, yolo = external YOLO node publishes the ball"),
+        DeclareLaunchArgument("fov_h_deg", default_value="89.0"),
+        DeclareLaunchArgument("fov_v_deg", default_value="58.0"),
         Node(
             package="robocup_sim_bridge",
             executable="sim_relay_node",
@@ -36,6 +39,8 @@ def generate_launch_description():
                 "ball_timeout_sec": LaunchConfiguration("ball_timeout_sec"),
                 "goal_timeout_sec": LaunchConfiguration("goal_timeout_sec"),
                 "perception_source": LaunchConfiguration("perception_source"),
+                "fov_h_deg": LaunchConfiguration("fov_h_deg"),
+                "fov_v_deg": LaunchConfiguration("fov_v_deg"),
             }],
         ),
     ])
