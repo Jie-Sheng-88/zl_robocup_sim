@@ -2,8 +2,10 @@
 
 `tools/strategy/` plays recorded matches on this sim with a different brain workspace on each team, so you can
 compare a strategy change (a feature branch) against a baseline (main) with numbers instead of impressions. The
-tools were ported from soccerSim's `docker/z01` scripts and run natively, in the same environment as
-`./robocup_sim` (Ubuntu 22.04 + ROS 2 Humble), from the repo root. No docker is involved.
+tools run in the same environment as `./robocup_sim` (ROS 2 Humble), from the repo root. On a host without ROS
+use the container from [Running in Docker](../README.md#running-in-docker-any-linux-host) and prefix each command:
+`docker/sim.sh exec "cd /ws/zl_robocup_sim && python3 tools/strategy/ab_match.py ..."`. The examples below omit that
+prefix; inside the container, give brain workspaces by their host path (they are mounted at the same path).
 
 | Tool | Purpose |
 |---|---|
@@ -15,7 +17,9 @@ tools were ported from soccerSim's `docker/z01` scripts and run natively, in the
 
 ## Prerequisites
 
-- The sim built in this repo (`./build.sh`) and `./robocup_sim doctor` clean.
+- The sim built in this repo (`./build.sh`, or `docker/sim.sh build`) and `./robocup_sim doctor` clean. In the
+  container (`docker/sim.sh image`, `docker/sim.sh start`) the brain workspaces must live under `ZL_WORKSPACES`
+  (default: this repo's parent directory) and be built there with `docker/sim.sh build-brain DIR`.
 - Two **built** brain workspaces (each has `install/setup.bash`). Typically your feature branch and main, as separate
   checkouts so both can stay built:
   ```bash
@@ -115,8 +119,8 @@ suffix so earlier runs are never overwritten.
 Trace row fields (frame: team A's own, so team A defends x = -7 and attacks +x; team B is rotated to match):
 `t` (seconds of PLAYING), `ball` (`x`, `y`, `vx`, `vy`), `state`, `half`, `score` (`home` = team A, `away` = team B),
 `sim_t`, and `robots`, a list of `robot`, `id`, `team` (`home`/`away`), `x`, `y`, `theta`, `decision` and
-`player_role` (from the brain's `/soccer/brain_strategy/<robot>` JSON), `penalized`. A few other fields exist for
-compatibility with soccerSim's tooling and are empty.
+`player_role` (from the brain's `/soccer/brain_strategy/<robot>` JSON), `penalized`. A few other fields (brain telemetry the
+brain does not publish) are present but empty.
 
 ## Timing
 

@@ -20,3 +20,8 @@ This repository is the team fork of the upstream simulator.
 
 Tools for comparing brain strategies (A/B matches, keeper drills) live in `tools/strategy/`; see
 [docs/strategy-testing.md](docs/strategy-testing.md).
+
+## Environment
+
+The simulator needs ROS 2 Humble (Ubuntu 22.04). On any other Linux host use the container in `docker/`
+(`docker/sim.sh help`); see "Running in Docker" in the [README](README.md).
