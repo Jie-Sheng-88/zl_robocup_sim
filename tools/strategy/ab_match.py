@@ -27,8 +27,12 @@ the keeper alone with the shots.
 Field: if your brain reads ~/agents/soccer/brain.yaml for the field dimensions, pass
 --brain-config tools/strategy/examples/brain_field_adult_size.yaml (copied there before the brains start).
 
+--seed N fixes the spawn poses (`up --seed N`) and, in a keeper drill, the shot stream (default: the match index).
+--statelog also logs the sim state (/sim/statelog) from kick-off to the end into <tag>_<n>.state/, for
+highlights.py / sim_replay to render from any camera afterwards.
+
 Outputs per match, in --out-dir (default results/): <tag>_<n>.trace.jsonl + .json (meta), .shots.jsonl (drill),
-logs, and a row in <out-dir>/matches.csv.
+<tag>_<n>.state/ (--statelog), logs, and a row in <out-dir>/matches.csv.
 """
 from __future__ import annotations
 
@@ -244,6 +248,19 @@ def quick_place(a) -> None:
         log(f"quick placement failed: {p.stdout[-500:]}")
 
 
+def statelog(cmd: str, path: Path | None = None) -> None:
+    """Publish `start <abs dir>` / `stop` to /sim/statelog (domain 10): the sim logs its state for sim_replay.
+    A repeated `start` restarts the log, so this publishes once, after the sim's subscriber is matched."""
+    text = f"{cmd} {path}" if path else cmd
+    msg = shlex.quote("{data: '" + text + "'}")
+    p = fg(f"timeout 20 ros2 topic pub --once -w 1 /sim/statelog std_msgs/msg/String {msg}", 10)
+    if p.returncode != 0:
+        log(f"statelog {cmd} failed: {p.stdout[-300:]}")
+    else:
+        log(f"statelog {cmd}" + (f" -> {path}" if path else ""))
+    time.sleep(0.5)
+
+
 def kickoff(a) -> None:
     """INITIAL -> READY -> SET -> PLAYING on the panel, as an operator would click it."""
     for state, wait in ((1, a.ready_secs), (2, 5.0), (3, 0.0)):  # READY, SET, PLAYING
@@ -287,7 +304,8 @@ def _run(a, n: int, tag: str) -> None:
     # --no-match leaves out the built-in referee_ui, match_manager and HL v12 game_controller node
     ros = ("--roster", str(roster_path))
     sim("up", "--role", "control", *ros, *head)
-    sim("up", "--role", "sim", "--no-match", *ros, *head)
+    seed_args = ["--seed", str(a.seed)] if a.seed else []
+    sim("up", "--role", "sim", "--no-match", *ros, *head, *seed_args)
     if a.brain_config:
         install_brain_config(a.brain_config)
     brain_args = ["--brain-ws-a", str(a.brain_a)]
@@ -302,7 +320,7 @@ def _run(a, n: int, tag: str) -> None:
         (out_dir / f"{tag}.shots.jsonl").unlink(missing_ok=True)
         solo = not any(r[1] == "B" for r in a.roster)  # no opponent: nobody else to wait for at restarts
         keeper = next((r[0] for r in a.roster if r[1] == "A" and r[3] == "goal_keeper"), None)
-        bg(f"python3 {HERE}/keeper_drill.py --every {a.keeper_drill} --seed {n} "
+        bg(f"python3 {HERE}/keeper_drill.py --every {a.keeper_drill} --seed {a.seed or n} "
            f"--speed {shlex.quote(a.shot_speed)} --approach {a.shot_approach} --shots {a.drill_shots}" +
            (f" --only {a.drill_shot_ids}" if a.drill_shot_ids else "") + (" --release-gates " if solo else " ") +
            (f"--quick --keeper {keeper} " if a.quick and keeper else "") +
@@ -312,9 +330,12 @@ def _run(a, n: int, tag: str) -> None:
         log("standup incomplete; retrying once")
         time.sleep(5)
         sim("standup", check=False)
-    meta = {"profile": "z01", "match": n, "seed": n, "half_minutes": a.half_minutes, "players": a.players,
+    meta = {"profile": "z01", "match": n, "seed": a.seed or n, "half_minutes": a.half_minutes, "players": a.players,
             "lineup": a.lineup_label, "home_brain": brain_label(a.brain_a), "away_brain": brain_label(a.brain_b),
             "home_brain_path": str(a.brain_a), "away_brain_path": str(a.brain_b)}
+    state_dir = out_dir / f"{tag}.state"
+    if a.statelog:
+        meta["statelog_dir"] = str(state_dir)
     # the recorder reads the score off /soccer/game_controller: decode it with the brains' messages
     bg(f"python3 {HERE}/recorder.py --roster {roster_path} --out {out_dir}/{tag} --meta {shlex.quote(json.dumps(meta))}",
        out_dir / f"{tag}.rec.log", 10, overlay=a.brain_a)
@@ -331,8 +352,12 @@ def _run(a, n: int, tag: str) -> None:
     elif a.quick:
         quick_place(a)
         time.sleep(1.0)
+        if a.statelog:
+            statelog("start", state_dir)
         ui({"cmd": "patch", "patch": {"state": 3}})  # straight to PLAYING
     else:
+        if a.statelog:
+            statelog("start", state_dir)
         kickoff(a)
     deadline = time.monotonic() + limit
     last, shots_done = "", None
@@ -357,6 +382,8 @@ def _run(a, n: int, tag: str) -> None:
         time.sleep(5)
     else:
         log(f"timeout after {limit:.0f} s")
+    if a.statelog:
+        statelog("stop")
     if a.drill_shots:
         fired = sum(1 for _ in open(shots_file)) if shots_file.exists() else 0
         if fired < a.drill_shots:
@@ -456,6 +483,12 @@ def main() -> None:
     ap.add_argument("--shot-speed", default="4-6", metavar="SPEED",
                     help="keeper drill shot speed, m/s: 5 (fixed), 3-6 (random in range) or 2,3,4,5 (each in turn, "
                          "once from each side) (default 4-6)")
+    ap.add_argument("--seed", type=int, default=0, metavar="N",
+                    help="fixed spawn poses (`up --seed N`) and, in a keeper drill, the shot stream (default: random "
+                         "spawn; the drill uses the match index)")
+    ap.add_argument("--statelog", action="store_true",
+                    help="log the sim state to <out-dir>/<tag>_<n>.state/ from kick-off to the end (/sim/statelog; "
+                         "model.mjb is ~180 MB per match); render it with highlights.py / sim_replay")
     ap.add_argument("--ready-secs", type=float, default=20.0)
     ap.add_argument("--boot-secs", type=float, default=8.0, help="wait after up before standup")
     ap.add_argument("--timeout-extra", type=float, default=180.0)

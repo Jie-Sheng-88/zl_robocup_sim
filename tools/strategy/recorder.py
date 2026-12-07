@@ -171,7 +171,8 @@ class Recorder(Node):
                             "vx": round(self.vel[0], 3), "vy": round(self.vel[1], 3)},
                    "blackout": False, "ramp": False, "robots": robots, "state": state,
                    "half": (1 if self.gc is None or self.gc.first_half else 2),
-                   "score": self._score(), "sim_t": round(now - self.t0, 3)}
+                   "score": self._score(), "sim_t": round(now - self.t0, 3),
+                   "wall": round(time.time(), 3)}  # unix time: lines a row up with the state log
         self.trace.write(json.dumps(row, separators=(",", ":")) + "\n")
         self.rows += 1
 
