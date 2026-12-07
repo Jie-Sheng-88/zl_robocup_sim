@@ -430,6 +430,9 @@ def role_sim(args, run_dir, pids, xml, host, robots, inv) -> None:
             cameras = ",".join(r["name"] for r in robots)
         if not camera_size:
             camera_size = "640x360"
+    if ball_source == "yolo" and args.headless:
+        info("[WARN] --yolo with --headless: the headless sim renders no camera images, so YOLO sees nothing; "
+             "drop --headless")
     render_sim_params(sim_params, cameras, camera_size)
     headless = "true" if args.headless else "false"
     cmd = (f"ros2 launch robocup_sim_bringup sim.launch.py "
@@ -444,14 +447,20 @@ def role_sim(args, run_dir, pids, xml, host, robots, inv) -> None:
     spawn(pids, "relay", source_command([ROS_SETUP, new_setup], cmd),
           run_dir / "logs/relay.log", env)
 
+    yolo_cfg = args.yolo_config or str(ROOT / "configs/perception/yolo.yaml")
+
+    def yolo_cmd(robot: str, extra: str) -> str:
+        cmd = (f"python3 {shlex.quote(str(ROOT / 'tools/yolo_perception.py'))} "
+               f"--robot {shlex.quote(robot)} --config {shlex.quote(str(yolo_cfg))}{extra}")
+        if args.yolo_model:
+            cmd += f" --model {shlex.quote(args.yolo_model)}"
+        return cmd
+
     if ball_source == "yolo":
-        yolo_cfg = args.yolo_config or str(ROOT / "configs/perception/yolo.yaml")
         for r in robots:
-            cmd = (f"python3 {shlex.quote(str(ROOT / 'tools/yolo_perception.py'))} "
-                   f"--robot {shlex.quote(r['name'])} --config {shlex.quote(str(yolo_cfg))}")
-            if args.yolo_model:
-                cmd += f" --model {shlex.quote(args.yolo_model)}"
-            spawn(pids, f"yolo:{r['name']}", source_command([ROS_SETUP, new_setup], cmd),
+            # every YOLO node also publishes the robot-style annotated image /<r>/soccer/debug/detection_img
+            spawn(pids, f"yolo:{r['name']}",
+                  source_command([ROS_SETUP, new_setup], yolo_cmd(r["name"], " --debug-image")),
                   run_dir / f"logs/yolo_{r['name']}.log", env)
 
 
@@ -565,6 +574,8 @@ def role_match(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
         names = " ".join(r["name"] for r in robots)
         cmd = (f"python3 {shlex.quote(str(mm))} --robots {names} "
                f"--our-side {our.lower()} --referee-url http://127.0.0.1:8090")
+        if getattr(args, "ball_source", "gt") == "yolo":
+            cmd += " --yolo"
         spawn(pids, "match_manager", source_command([ROS_SETUP, new_setup], cmd),
               run_dir / "logs/match_manager.log", env10)
     ui = ROOT / "referee_ui/app/gc_ui.py"
@@ -590,7 +601,11 @@ def role_layout(run_dir: Path, pids: dict) -> None:
 
 
 def cmd_up(args) -> int:
-    inv = load_yaml(Path(args.inventory))
+    if args.yolo:
+        if args.ball_source not in ("gt", "yolo"):
+            die("--yolo and --ball-source " + args.ball_source + " contradict each other")
+        args.ball_source = "yolo"
+    inv =load_yaml(Path(args.inventory))
     roster = load_yaml(Path(args.roster))
     info(f"config: roster={args.roster} inventory={args.inventory}")
     host = choose_host(inv, args.host)
@@ -828,6 +843,10 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--ball-source", default="gt", choices=["gt", "yolo", "fov"],
                     help="gt = relay ground truth；fov = GT only while the ball is in the "
                          "head-camera FOV；yolo = head-camera YOLO ball/opponents")
+    up.add_argument("--yolo", action="store_true",
+                    help="shorthand for --ball-source yolo: every robot's perception comes from its head-camera "
+                         "YOLO, and /<r>/soccer/debug/detection_img (robot-style annotated image) is published "
+                         "for the match manager's Camera tab / tools/rerun_camera.py")
     up.add_argument("--yolo-model", default=None,
                     help="覆盖 yolo-config 的 model_path（默认用仓库内权重）")
     up.add_argument("--yolo-config", default=None,
