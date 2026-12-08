@@ -620,6 +620,7 @@ def role_match(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
     teams = {str(r.get("team", "A")).upper() for r in robots}
     our = "A" if "A" in teams else "B"
     opp = "B" if our == "A" else "A"
+<<<<<<< HEAD
     # GC 在域 100（与 brain 同域）。Both teams read the one topic: published with team `our`'s brain messages.
     env = shell_env(xml, int((inv.get("domains") or {}).get("external", 100)), run_dir)
     gc_setups, cmd, overlay = gc_receiver(team_brain_workspaces(args, host_cfg)[our], new_setup)
@@ -632,7 +633,18 @@ def role_match(args, run_dir, pids, xml, host, robots, inv, roster) -> None:
         env10 = shell_env(xml, int((inv.get("domains") or {}).get("internal", 10)), run_dir)
         # match_manager counts the first half of --robots as team A: team A's robots first
         names = " ".join(r["name"] for r in sorted(robots, key=lambda r: str(r.get("team", "A")).upper()))
+=======
+    mm = ROOT / "tools/match_manager.py"
+    if mm.is_file():
+        env10 = shell_env(xml, int((inv.get("domains") or {}).get("internal", 10)), run_dir)
+        names = " ".join(r["name"] for r in robots)
+        # 显式传 roster 的 team 字段：不等人数/非 A 在前的名单时，match_manager
+        # 的“名单对半”会把队伍分错，进而把出界发球方整队判反。
+        team_map = " ".join(
+            f"{r['name']}:{str(r.get('team', 'A')).upper()}" for r in robots)
+>>>>>>> 3ca6f5bec8d788d11036fbbb7534eee5ab96c220
         cmd = (f"python3 {shlex.quote(str(mm))} --robots {names} "
+               f"--team-map {team_map} "
                f"--our-side {our.lower()} --referee-url http://127.0.0.1:8090")
         if getattr(args, "ball_source", "gt") == "yolo":
             cmd += " --yolo"

@@ -86,6 +86,12 @@ case "$MODE" in
     fi
     echo $! > "$PID_FILE"
     sleep 1.5
+    if ! kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+      echo "裁判机 UI 启动失败，日志: $LOG" >&2
+      tail -30 "$LOG" >&2 || true
+      rm -f "$PID_FILE"
+      exit 1
+    fi
     echo "裁判机 UI 已启动（PID $(cat "$PID_FILE")），日志: $LOG"
     grep -E "面板:|UDP:|配合:" "$LOG" 2>/dev/null | tail -3 || true
     ;;

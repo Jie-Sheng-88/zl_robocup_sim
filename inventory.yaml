@@ -13,8 +13,8 @@ hosts:
     address: 127.0.0.1          # 本机 IP；跨机部署时填实际地址
     dds_iface: auto             # auto=按默认路由网卡；也可写 eth0 / enp3s0 等
     roles: [sim, boundary, match, control, brain]
-    zl_root: ~/zl_robot_lite         # zl_robot 运控工作区（--role control 需要）
-    brain_ws: ~/robocup_brain_demo    # brain/策略工作区（--role brain 需要）
+    zl_root: ~/robocup_ws/zl_robot_lite         # zl_robot 运控工作区（--role control 需要）
+    brain_ws: ~/robocup_ws/robocup_brain_demo    # brain/策略工作区（--role brain 需要）
 
   # 多设备示例：取消注释并按实际网络/路径修改。
   # control-2:

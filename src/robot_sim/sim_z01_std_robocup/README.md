@@ -40,8 +40,9 @@ ros2 launch sim_z01_std_robocup sim_z01_std_robocup_launch.py
 | --- | --- | --- | --- |
 | `/sim/ball_pose` | 发布 | `geometry_msgs/Point` | 球心世界坐标（200 Hz） |
 | `/sim/ball_twist` | 发布 | `geometry_msgs/Vector3` | 球的世界系线速度（200 Hz） |
-| `/sim/goal_team_a` | 发布 | `geometry_msgs/Point` | team A（robot_01~03）**进攻**球门 (x=-7.02)（5 Hz 重发） |
-| `/sim/goal_team_b` | 发布 | `geometry_msgs/Point` | team B（robot_04~06）**进攻**球门 (x=+7.02) |
+| `/sim/ball_contact` | 发布 | `std_msgs/String`（JSON） | 球-机器人接触事件；每个物理步检查 `d->contact`，持续接触按 50 ms 节流续报。用于判“出界前最后触球方”，schema 见下 |
+| `/sim/goal_team_a` | 发布 | `geometry_msgs/Point` | team A（robot_01~03）**进攻**球门 (x=-11.02)（5 Hz 重发） |
+| `/sim/goal_team_b` | 发布 | `geometry_msgs/Point` | team B（robot_04~06）**进攻**球门 (x=+11.02) |
 | `/sim/set_ball_pose` | **订阅** | `geometry_msgs/Point` | 放置球（世界系，z 会被夹到球半径 ≥0.11） |
 | `/sim/set_ball_twist` | **订阅** | `geometry_msgs/Vector3` | 设置球速 |
 | `/sim/ball_preview` | **订阅** | `geometry_msgs/Point` | 放置预览点（z<0 隐藏） |
@@ -54,6 +55,28 @@ ros2 launch sim_z01_std_robocup sim_z01_std_robocup_launch.py
 
 > 球的感知信息是**基座系无法共用**的，因此改成世界系客观量；各台机器人需要自行
 > 换算到自己的基座系（自己位置可从 `/robot_X/imu/nav_all` 的 `pos` 拿到）。
+
+### 触球事件 `/sim/ball_contact`
+
+每个物理步在 `mj_fwdPosition` 之后检查 `d->contact`：只要接触对的一侧是球的碰撞
+geom（`ball_geom`）、另一侧属于某个 `robot_0X_*` body，就发布一条事件。同一台机器人
+持续接触时按 50 ms 节流续报，保证消费方拿到的“最后触球时间”不会太旧；摆球/复位的
+`mj_forward` 造成的瞬时重叠会被抑制，不算比赛触球。
+
+消息是 `std_msgs/String`，内容是单行 JSON（字段固定、不会嵌套）：
+
+```json
+{"robot":"robot_02","sim_time":12.345678,"x":1.2,"y":3.4,"z":0.11,
+ "vx":0.5,"vy":-1.2,"vz":0.0,"cx":1.11,"cy":3.46,"cz":0.08,
+ "dist":-0.0012,"geom":"robot_02_left_ankle_roll_link"}
+```
+
+- `x/y/z`、`vx/vy/vz`：接触时刻（该物理步）球心世界坐标与线速度。
+- `cx/cy/cz`：接触点世界坐标；`dist`：MuJoCo 有符号接触距离，负值=穿透，越负越深。
+- `geom`：机器人侧参与接触的 geom 名，便于调试。
+- QoS：reliable / keep last 50；best_effort 订阅（如 match_manager）也能匹配。
+- 用 JSON 而不是自定义 msg，是为了不改动冻结的 `robot_interfaces` 接口快照；消费方
+  （`tools/match_manager.py`）直接 `json.loads` 即可。
 
 ## 服务（`std_srvs/Trigger`）
 
@@ -84,10 +107,13 @@ ros2 launch sim_z01_std_robocup sim_z01_std_robocup_launch.py
 
 ## 出生点 / 重载 / 队伍规则（可配，见 config YAML）
 
-- 场地 14m×9m（x∈[-7,7]，y∈[-4.5,4.5]），球门在 x=±7.02。
-- **team A = robot_01~03**：y = +4.5 边线外 `sideline_margin`(默认 0.7m)、x∈[0.5, 6.5]，
+- 默认模型 `Z01_std_robocup_large.xml`：Large 场地 22m×14m（x∈[-11,11]，y∈[-7,7]，
+  草地 26×18m），球门在 x=±11.02、宽 2.6m、高 1.8m、深 1.5m；旧 14×9 模型
+  `Z01_std_robocup.xml` 保留作参考。运行时出生点/相机/判罚/brain 参数已按 Large
+  调整，切回旧场地需一并同步这些配置。
+- **team A = robot_01~03**：y = +7.0 边线外 `sideline_margin`(默认 0.7m)、x∈[0.5, 10.5]，
   朝向场内（yaw = -90°）；守 +x 球门、攻 -x 球门。
-- **team B = robot_04~06**：对角（y = -5.2、x∈[-6.5, -0.5]、yaw = +90°）；守 -x、攻 +x。
+- **team B = robot_04~06**：对角（y = -7.7、x∈[-10.5, -0.5]、yaw = +90°）；守 -x、攻 +x。
 - 同队三台之间保持 `min_teammate_distance`(默认 1m) 间距：出生与单台重载都用
   拒绝采样，`spawn_max_attempts` 次失败后放宽并告警。
 - 初始关节角 `initial_joint_positions` 用于**启动初始化**与 **`/reload_*`**（`/reset_*` 不碰关节）；
@@ -104,7 +130,7 @@ ros2 launch sim_z01_std_robocup sim_z01_std_robocup_launch.py
 | `camera_period_us_list` | 6×33333 | 每台深度相机周期（us），顺序 robot_01..06，0 = 该台不发图 |
 | `depthcam_wait_us` | 0 | 异步取帧（推荐）；>0 时物理线程最多等这么久 |
 | `track_robot_index` | 0 | 0 = 自由俯瞰全场；1..6 = 窗口跟踪该台 |
-| `camera_distance/azimuth/elevation/lookat_z` | 16/90/-35/0.5 | 俯瞰机位 |
+| `camera_distance/azimuth/elevation/lookat_x/y/z` | 24/90/-35/0/0/0.5 | 俯瞰机位（Large 场地）；`lookat_*` 可设任意世界系点，仅在 `track_robot_index=0` 时生效 |
 | `sideline_margin`、`team_a_x_range`、`team_b_x_range`、`min_teammate_distance`、`spawn_max_attempts` | — | 出生/重载取点规则 |
 | `initial_joint_positions` | 空 | 29 个关节角（初始化 + `/reload_*` 用）；**留空注释**（YAML 空列表无法推断类型会报错） |
 | `ball_spawn` | [0,0,0.11] | 球出生/复位位置 |

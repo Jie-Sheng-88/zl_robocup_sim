@@ -35,9 +35,9 @@ def generate_launch_description():
             "xml_path",
             default_value=PathJoinSubstitution([
                 FindPackageShare("mj_sim"),
-                "description/Z01_std_robocup/xml/Z01_std_robocup.xml",
+                "description/Z01_std_robocup/xml/Z01_std_robocup_large.xml",
             ]),
-            description="MuJoCo 六机 XML",
+            description="MuJoCo 六机 XML（默认 Large 22x14 场地）",
         ),
         DeclareLaunchArgument(
             "record_folder",

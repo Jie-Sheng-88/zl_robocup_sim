@@ -11,7 +11,7 @@
 //   /<robot>/perception/ball                    robot_interfaces/Ball（基座系）
 //   /<robot>/perception/target_point            Point（球在基座系）
 //   /<robot>/perception/target_destination      Point（进攻球门在基座系）
-//   /<robot>/perception/target_goal_normal      Vector3（进攻方向在基座系）
+//   /<robot>/perception/target_goal_normal      Vector3（门外法线在基座系，从门内指向场内）
 //
 // 设计约束：
 //   - 只依赖 nav_all + /sim/*，不依赖旧 bridge；
@@ -386,8 +386,10 @@ class SimRelayNode : public rclcpp::Node {
       target_dest.z = bz;
       e->target_dest_pub->publish(target_dest);
 
-      // 进攻方向（世界系）：A = -x，B = +x；转到基座系并归一化。
-      const double dir_x = e->team_a ? -1.0 : 1.0;
+      // 门**外法线**（世界系）：从门内指向场内，与实机 brain 的 kick_targets 契约一致
+      // （消费端 t4_kicking 用 goal_dir = atan2(-n_y, -n_x)，正对门时为 0）。
+      // A 队攻 -x 门 -> 外法线 +x；B 队攻 +x 门 -> 外法线 -x。
+      const double dir_x = e->team_a ? 1.0 : -1.0;
       double nx = 0.0, ny = 0.0, nz = 0.0;
       WorldToBase(rot, std::array<double, 3>{{0.0, 0.0, 0.0}}, dir_x, 0.0, 0.0,
                   &nx, &ny, &nz);

@@ -10,7 +10,7 @@
     RPSE1 {"v":1,"team":29,"player":1,"robot":"","seq":321,
            "x":1.234,"y":-0.567,"theta":0.891,
            "age_ms":70,"stamp":1761.23,
-           "field":[14.0,8.5,2.1,2.6,1.5,3.0,5.8,1.0,4.0],
+           "field":[22.0,14.0,2.5,2.6,2.0,3.5,7.0,1.0,5.0],
            "ball":{"x":2.1,"y":0.3,"age_ms":120}}
 
     age_ms = 本机最近一次 robot_pose 距今毫秒：即使定位断流也继续发包，
@@ -133,8 +133,8 @@ class PoseReporter(Node):
                   f"θ={msg.theta:+.3f}，开始上报", flush=True)
 
     def _on_field(self, msg: Float64MultiArray) -> None:
-        if len(msg.data) >= 9 and all(math.isfinite(v) for v in msg.data[:9]):
-            self._field = [float(v) for v in msg.data[:9]]
+        if len(msg.data) >= 9 and all(math.isfinite(v) for v in msg.data[:15]):
+            self._field = [float(v) for v in msg.data[:15]]
 
     def _on_ball(self, msg: Point) -> None:
         if math.isfinite(msg.x) and math.isfinite(msg.y):

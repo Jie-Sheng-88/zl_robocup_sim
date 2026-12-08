@@ -30,10 +30,12 @@ This product includes software developed by third parties:
    - License: Apache-2.0.
 
 3. sim_console / referee_ui (robotcup_combine)
-   - The referee core is vendored as referee_ui/app/referee_core.py (upstream
-     sim_console/app/referee.py forwards to it).
-   - referee_ui/app/{gc_ui.py,robot_watch.py,pose_watch.py,pose_reporter.py}
-     and web/index.html are vendored and adapted.
+   - The shared referee UI is maintained in the separate git repository
+     ../robocup_launcher/referee_ui and symlinked as referee_ui/ here.
+     It contains app/{referee_core.py,gc_ui.py,robot_watch.py,pose_watch.py}
+     and web/index.html.
+   - Sim-only extensions tools/match_manager.py and tools/pose_reporter.py
+     are maintained in this repository.
    - License: Apache-2.0.
 
 4. "FIFA TRIONDA Ball World Cup 2026" (3D model)

@@ -40,7 +40,7 @@ struct RobotModelSpec {
 
   // ROS 节点名：sim_z01_std_robocup_robot_01 ...
   std::string RosNodeName() const;
-  // 队伍：1 = robot_01~03（y=+4.5 边线外，守 x=+7.02 球门）；2 = robot_04~06。
+  // 队伍：1 = robot_01~03（y=+7.0 边线外，守 x=+11.02 球门）；2 = robot_04~06。
   int team() const { return index < kRobotCount / 2 ? 1 : 2; }
 };
 

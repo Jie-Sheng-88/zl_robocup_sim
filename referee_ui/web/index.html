@@ -751,7 +751,7 @@ async function poll() {
 // =====================================================================
 // 场地位置：/api/poses（PoseWatch 快照，独立 5 Hz 轮询，不干扰裁判控件）
 // =====================================================================
-const FIELD_DEFAULT = [14.0, 8.5, 2.1, 2.6, 1.5, 3.0, 5.8, 1.0, 4.0];
+const FIELD_DEFAULT = [22.0, 14.0, 2.5, 2.6, 2.0, 3.5, 7.0, 1.0, 5.0, 0.12, 1.5, 1.8, 1.0, 0.15, 2.0];
 const TRAIL_MS = 3000;
 let P = null;                 // 最近一次 /api/poses
 const trails = new Map();     // "team-player" -> [{x,y,t}]，t = performance.now()
@@ -795,11 +795,12 @@ function drawPositions() {
   ctx.clearRect(0, 0, cssW, cssH);
 
   const fd = fieldDims();
-  const L = fd[0], W = fd[1], penaltyDist = fd[2], goalW = fd[3], circleR = fd[4];
-  const paL = fd[5], paW = fd[6], gaL = fd[7], gaW = fd[8];
+  const lw=fd[9]??0, goalDepth=fd[10]??0.7, cornerR=fd[12]??0, dotDiameter=fd[13]??0.1;
+  const L = fd[0]-lw, W = fd[1]-lw, penaltyDist = fd[2]-lw/2, goalW = fd[3], circleR = fd[4]-lw/2;
+  const paL = fd[5]-lw, paW = fd[6]-lw, gaL = fd[7]-lw, gaW = fd[8]-lw;
   const pad = 22;
   // 视野含场外 1.5 m 待命/入场区（与后端越界容差一致），避免边线外机器人被裁
-  const margin = 1.5;
+  const margin = fd[14]??1.5;
   const scale = Math.min((cssW - pad * 2) / (L + 2 * margin),
                          (cssH - pad * 2) / (W + 2 * margin));
   const cx = cssW / 2, cy = cssH / 2;
@@ -812,23 +813,27 @@ function drawPositions() {
   ctx.fillStyle = "#122019";
   ctx.fillRect(SX(-L / 2), SY(W / 2), L * scale, W * scale);
   ctx.strokeStyle = "#dfe8f2";
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = Math.max(1.6, lw*scale);
   rect(-L / 2, -W / 2, L / 2, W / 2);
   ctx.beginPath();
   ctx.moveTo(SX(0), SY(-W / 2)); ctx.lineTo(SX(0), SY(W / 2));
   ctx.stroke();
   ctx.beginPath(); ctx.arc(cx, cy, circleR * scale, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+  ctx.beginPath(); ctx.arc(cx, cy, Math.max(2.2,dotDiameter*scale/2), 0, Math.PI * 2);
   ctx.fillStyle = "#dfe8f2"; ctx.fill();
   [-1, 1].forEach((s) => {
     rect(s * L / 2, -paW / 2, s * (L / 2 - paL), paW / 2);           // 禁区
     rect(s * L / 2, -gaW / 2, s * (L / 2 - gaL), gaW / 2);           // 球门区
     ctx.beginPath();
-    ctx.arc(SX(s * (L / 2 - penaltyDist)), cy, 2.2, 0, Math.PI * 2); // 罚球点
+    ctx.arc(SX(s * (L / 2 - penaltyDist)), cy, Math.max(2.2,dotDiameter*scale/2), 0, Math.PI * 2); // 罚球点
     ctx.fill();
+    if(cornerR>0) for(const sy of [-1,1]) {
+      const a=-sy*Math.PI/2,b=a-s*sy*Math.PI/2;
+      ctx.beginPath();ctx.arc(SX(s*L/2),SY(sy*W/2),(cornerR-lw/2)*scale,-a,-b,s*sy<0);ctx.stroke();
+    }
     ctx.strokeStyle = "#9fb0c4";
-    const gx = s > 0 ? SX(L / 2) : SX(-L / 2) - 0.7 * scale;
-    ctx.strokeRect(gx, SY(goalW / 2), 0.7 * scale, goalW * scale);    // 球门（场地外）
+    const gx = s > 0 ? SX(L / 2) : SX(-L / 2) - goalDepth * scale;
+    ctx.strokeRect(gx, SY(goalW / 2), goalDepth * scale, goalW * scale);    // 球门（场地外）
     ctx.strokeStyle = "#dfe8f2";
   });
 

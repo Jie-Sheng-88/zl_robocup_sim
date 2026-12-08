@@ -7,15 +7,26 @@ RoboCup 多机器人场景模型：**同一片足球场上放 6 台 Z01_std_para
 ## 生成物，不要手改
 
 ```
-xml/Z01_std_robocup.xml        主文件（约 120 行）：全局设置 + 6 行 <include> + 场地/光源/足球
+xml/Z01_std_robocup.xml        旧 14x9 场地主文件（约 120 行）
+xml/Z01_std_robocup_large.xml  默认 Large 22x14 场地主文件（约 120 行）
 xml/robots/robot_0X.xml        6 台机器人各自的**完整子模型**（约 270 行/个）：本体 + actuator/sensor/tendon/equality
 ```
 
-两份都由生成器产出，请勿手改：
+三份都由生成器产出，请勿手改：
 
 ```bash
-python3 robot_assets/utils/gen_robocup_multi_xml.py          # 重新生成（主文件 + 6 个片段）
-python3 robot_assets/utils/gen_robocup_multi_xml.py --check  # 只校验（重名/关节地址/frustum/加载）
+# 旧 14x9（默认输出/站位）
+python3 robot_assets/utils/gen_robocup_multi_xml.py
+python3 robot_assets/utils/gen_robocup_multi_xml.py --check
+# Large 22x14（草地 26x18；stat.extent=36.121，必须显式传给 vis.map 反算）
+python3 robot_assets/utils/gen_robocup_multi_xml.py \
+  --field src/robot_assets/Z01_std_football_player/xml/scene/soccer_field_large.xml \
+  --output src/robot_assets/Z01_std_robocup/xml/Z01_std_robocup_large.xml \
+  --robocup-extent 36.121
+python3 robot_assets/utils/gen_robocup_multi_xml.py \
+  --field src/robot_assets/Z01_std_football_player/xml/scene/soccer_field_large.xml \
+  --output src/robot_assets/Z01_std_robocup/xml/Z01_std_robocup_large.xml \
+  --robocup-extent 36.121 --check
 ```
 
 **为什么拆成 6 个子模型 include**：MuJoCo 3.1.1 对重名对象是硬报错，而 3.1.1 没有任何
@@ -32,9 +43,9 @@ python3 robot_assets/utils/gen_robocup_multi_xml.py --check  # 只校验（重�
 | 部分 | 来源 |
 | --- | --- |
 | 机器人本体 | `Z01_std_parallel_ankle/xml/Z01_std_parallel_ankle.xml`，生成到 `xml/robots/robot_0X.xml`（对象名加 `robot_0X_` 前缀，含 site/tendon/equality 引用与各台的 actuator/sensor） |
-| 足球场（草坪/白线/双方球门/足球/放置预览点） | `Z01_std_football_player/xml/scene/soccer_field.xml`（**内联**，便于把足球放到场心） |
-| 纹理/材质/中圈网格 | `<include file="../../Z01_std_football_player/xml/scene/soccer_field_assets.xml"/>` |
-| 网格文件 | `<compiler meshdir="../../Z01_std_football_player/meshes/"/>`（该目录同时含机器人 STL 与 `center_circle_ring.obj`，零网格重复） |
+| 足球场（草坪/白线/双方球门/足球/放置预览点） | 旧模型：`soccer_field.xml`；Large 模型：`soccer_field_large.xml`（均**内联**，便于把足球放到场心） |
+| 纹理/材质/中圈/角弧网格 | `<include file="../../Z01_std_football_player/xml/scene/soccer_field_assets.xml"/>`（同时声明旧中圈 R1.68-1.80、Large 中圈 R1.88-2.00 和角弧网格） |
+| 网格文件 | `<compiler meshdir="../../Z01_std_football_player/meshes/"/>`（该目录同时含机器人 STL、`center_circle_ring.obj`、`center_circle_ring_large.obj`、`corner_arc_ring.obj`，零网格重复） |
 | 足球外观 | `xml/fifa_trionda_ball_world_cup_2026/`：`ball.obj`（由 `scene.gltf` 离线转换）+ `textures/basic_fx_baseColor.png`；主 XML 里新增 `trionda_ball_tex/mat/mesh` |
 
 ## 队伍配色
@@ -72,14 +83,16 @@ python3 robot_assets/utils/gen_robocup_multi_xml.py --check  # 只校验（重�
    "足球模式"显隐控制；RoboCup 场景里球常显，所以内联场地时改到场心。
 2. **放置预览点 `ball_preview` 藏在地面下方 1m**（而不是 `z=-100`）。原来藏在
    -100 会把模型包围盒撑到 107m（`stat.extent`），进而放大深度相机的远近平面；
-   放到 -1m 后 `stat.extent≈23`，与场地尺度一致。
+   放到 -1m 后旧 14x9 场 `stat.extent≈23`、Large 22x14 场 `stat.extent≈36.121`。
+   `vis.map` 由生成器的 `--robocup-extent` 反算，两种场地的实际 near/far 都与
+   football_player 保持一致。
 3. **足球外观换成 FIFA Trionda 贴图**。football_player 保持蓝色 `ball_material`；
    本模型在生成时隐藏碰撞球并叠加 `ball_visual` 网格（见上节）。
 
 ## 关键数字（`--check` 输出）
 
 ```
-nq=247 nv=240 nu=174 ncam=6 ngeom=392
+nq=247 nv=240 nu=174 ncam=6 ngeom=602   # Large 模型；旧 14x9 为 597
 robot_01..06 基座 free joint: qpos = 0 / 40 / 80 / 120 / 160 / 200
 足球 free joint:              qpos = 240
 ```
@@ -94,8 +107,9 @@ robot_01..06 基座 free joint: qpos = 0 / 40 / 80 / 120 / 160 / 200
 
 - 机器人本体若改动，改的是 `Z01_std_parallel_ankle`（或它的 `urdf_to_xml.yaml`），
   然后重跑本生成器。
-- 足球场若改动（`soccer_field.xml`），本模型需要重跑生成器才会同步（场地是内联的，
-  不是 include）。
+- 足球场若改动（`soccer_field.xml` 或 `soccer_field_large.xml`），对应模型需要重跑
+  生成器才会同步（场地是内联的，不是 include）；Large 模型还要同步
+  `--robocup-extent`（场地尺寸变了，`stat.extent` 会变）。
 - 新增 XML 后 `mj_sim` 的 `file(GLOB */xml/*.xml)` 需要重新 configure，否则不会
   生成 `robot_header/Z01_std_robocup.h`：
   `colcon build --cmake-force-configure --packages-select mj_sim`。
