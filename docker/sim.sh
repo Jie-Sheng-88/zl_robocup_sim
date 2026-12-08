@@ -115,6 +115,17 @@ nvidia_args() {
   printf '%s\0' "${args[@]}"
 }
 
+# WSL2 has no /dev/nvidia*: the GPU is reached through /dev/dxg and the Windows driver's libraries in /usr/lib/wsl,
+# and Mesa's d3d12 driver (in the image) renders on it. Without this the viewer falls back to llvmpipe on the CPU.
+wsl_gpu_args() {
+  [ -d /usr/lib/wsl/lib ] || { echo "sim.sh: warning: /dev/dxg but no /usr/lib/wsl/lib; using software GL" >&2; return 0; }
+  local args=(--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro
+              -e LD_LIBRARY_PATH=/usr/lib/wsl/lib -e GALLIUM_DRIVER=d3d12
+              -e MESA_D3D12_DEFAULT_ADAPTER_NAME="${ZL_WSL_ADAPTER:-NVIDIA}"
+              -e ZL_ROBOT_UI_FPS="${ZL_UI_FPS:-60}")
+  printf '%s\0' "${args[@]}"
+}
+
 cmd="${1:-help}"; shift || true
 # The referee panel and match manager windows run on the host (tools/viewer_layout.py opens them with their own
 # browser profiles), so stopping the container doesn't close them; the MuJoCo viewer closes with the sim.
@@ -141,6 +152,19 @@ case "$cmd" in
     fi
     if [ "${ZL_GPU:-1}" = "1" ] && [ -e /dev/nvidia0 ]; then
       while IFS= read -r -d '' a; do gui+=("$a"); done < <(nvidia_args)
+    elif [ "${ZL_GPU:-1}" = "1" ] && [ -e /dev/dxg ]; then
+      while IFS= read -r -d '' a; do gui+=("$a"); done < <(wsl_gpu_args)
+    fi
+    # The RL policy's ONNX Runtime pool: the walk adapters pin intra_op_num_threads=2 (overriding the launch's 1), and
+    # the extra thread busy-waits between the 50 Hz inferences: ~0.5 core per robot for a tiny MLP. With six robots on
+    # one host, mount a copy of the adapters with ZL_RL_THREADS (default 1); ZL_RL_THREADS=keep leaves them as shipped.
+    rl=()
+    rl_ad=install/robot_rl_manager/lib/python3.10/site-packages/robot_rl_manager/policy/adapters
+    if [ "${ZL_RL_THREADS:-1}" != keep ] && [ -d "$ZL_RUNTIME/$rl_ad" ]; then
+      rm -rf "$REPO/runtime/rl_adapters"; mkdir -p "$REPO/runtime"
+      cp -r "$ZL_RUNTIME/$rl_ad" "$REPO/runtime/rl_adapters"
+      sed -i -E "s/(\"intra_op_num_threads\": *)[0-9]+/\1${ZL_RL_THREADS:-1}/" "$REPO"/runtime/rl_adapters/*.py
+      rl=(-v "$REPO/runtime/rl_adapters":/opt/zl_robot/$rl_ad:ro)
     fi
     # --init: PID 1 must reap. Without it stopped processes stay zombies, robocup_sim's process-group liveness
     # check counts them as alive, and the next `up` "reuses" a dead run instead of starting a fresh one.
@@ -148,7 +172,7 @@ case "$cmd" in
       -v "$REPO":/ws/zl_robocup_sim \
       -v "$WORKSPACES":"$WORKSPACES" \
       -v "$ZL_RUNTIME":/opt/zl_robot:ro \
-      "${gui[@]}" "$IMAGE" >/dev/null
+      "${rl[@]}" "${gui[@]}" "$IMAGE" >/dev/null
     # A fresh container has no live runs, but robocup_sim finds runs via runtime/*/state.json and judges them alive by
     # the PIDs recorded there, which the new container's processes reuse ("several runs alive", or `up` reusing a dead
     # run). Retire every earlier run rather than `down`, which would signal whatever now holds those PIDs.
